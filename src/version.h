@@ -8,14 +8,17 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #ifndef _VERSION_H
 #define _VERSION_H
 
-#define FAMSA_VER		"2.8.20"
-#define FAMSA_DATE		"2026-10-07"
+#define FAMSA_VER		"2.8.21"
+#define FAMSA_DATE		"2026-11-19"
 #define FAMSA_AUTHORS	"S. Deorowicz, A. Debudaj-Grabysz, A. Gudys"
 
 #endif
 
 /*
 Version history:
+
+2.8.21 (2026-10-07)
+- Fix uninitialised read in CProfile::CalculateTotalScore. 
 
 2.8.20 (2026-10-07)
 - Gap costs in the verbose mode reported before rescaling. 
