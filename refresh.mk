@@ -292,6 +292,7 @@ define ADD_HWLOC
 	$(eval HWLOC_A:=$(HWLOC_A_DIR)/lib/libhwloc.a)
 	$(eval INCLUDE_DIRS+=-I$(HWLOC_A_DIR)/include)
 	$(eval LIBRARY_FILES+=$(HWLOC_A))
+	$(eval LINKER_FLAGS+=$(if $(filter Darwin,$(OS_TYPE)),-framework CoreFoundation -framework IOKit))
 	$(eval LINKER_DIRS+=-L $(HWLOC_A_DIR))
 	$(eval PREBUILD_JOBS+=hwloc)
 	$(eval DUMMY_TOOLS := ACLOCAL=: AUTOCONF=: AUTOHEADER=: AUTOMAKE=:)
