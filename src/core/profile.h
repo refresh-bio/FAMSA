@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _PROFILE_H
@@ -13,18 +12,13 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include "../core/params.h"
 #include "../utils/utils.h"
 
-#include "../../libs/refresh/active_thread_pool/lib/active_thread_pool.h"
+#include <refresh/active_thread_pool/lib/active_thread_pool.h>
 
 #include <vector>
 #include <tuple>
 #include <array>
 #include <algorithm>
 #include <cstring>
-
-#ifdef WIN32
-#include <xmmintrin.h>
-#include <mmintrin.h>
-#endif
 
 using namespace std;
 
@@ -52,32 +46,7 @@ public:
 
 	void set_zeros(instruction_set_t instruction_set = instruction_set_t::none)
 	{
-#if defined(SIMD_SSE2)
-		mem_clear(raw_data, n_rows * n_cols);
-#elif defined(SIMD_AVX)
-		if (instruction_set < instruction_set_t::avx) {
-			mem_clear(raw_data, n_rows * n_cols);
-		}
-		else {
-			mem_clear_avx(raw_data, n_rows * n_cols);
-		}
-
-#elif defined(SIMD_AVX2) || defined(SIMD_AVX512)
-
-		if (instruction_set < instruction_set_t::avx) {
-			mem_clear(raw_data, n_rows * n_cols);
-		}
-		else if (instruction_set < instruction_set_t::avx2) {
-			mem_clear_avx(raw_data, n_rows * n_cols);
-		}
-		else {
-			mem_clear_avx2(raw_data, n_rows * n_cols);
-		}
-#elif defined(SIMD_NEON)
-		mem_clear_neon(raw_data, n_rows * n_cols);
-#else
-		mem_clear(raw_data, n_rows * n_cols);
-#endif
+		memset(raw_data, 0, n_rows * n_cols);
 	}
 
 	unsigned char *get_row(size_t row_id)
@@ -284,34 +253,8 @@ public:
 
 	void set_zeros(instruction_set_t instruction_set = instruction_set_t::none)
 	{
-#if defined(SIMD_SSE2)
-		memset(raw_data, 0, N_ROWS * n_cols * sizeof(T))
-#elif defined(SIMD_AVX)
-		if (instruction_set < instruction_set_t::avx) {
-			memset(raw_data, 0, N_ROWS * n_cols * sizeof(T));
-		}
-		else {
-			mem_clear_avx(raw_data, N_ROWS * n_cols * sizeof(T));
-		}
-
-#elif defined(SIMD_AVX2) || defined(SIMD_AVX512)
-
-		if (instruction_set < instruction_set_t::avx) {
-			memset(raw_data, 0, N_ROWS * n_cols * sizeof(T));
-		}
-		else if (instruction_set < instruction_set_t::avx2) {
-			mem_clear_avx(raw_data, N_ROWS * n_cols * sizeof(T));
-		}
-		else {
-			mem_clear_avx2(raw_data, N_ROWS * n_cols * sizeof(T));
-		}
-#elif defined(SIMD_NEON)
-		mem_clear_neon(raw_data, N_ROWS * n_cols * sizeof(T));
-#else
 		memset(raw_data, 0, N_ROWS * n_cols * sizeof(T));
-#endif
 	}
-
 
 	size_t get_num_of_non_zeros(void)
 	{
@@ -393,7 +336,7 @@ public:
 // *********************************************************************************
 class CProfile {
 	CParams *params;
-	refresh::active_thread_pool_v2* atp{ nullptr };
+	refresh::threads::active_thread_pool<>* atp{ nullptr };
 
 	struct dp_row_elem_t {
 		score_t D, H, V;
@@ -428,6 +371,13 @@ class CProfile {
 		score_t open, ext, term_open, term_ext;
 	};
 
+	struct alignas(64) boundary_slot
+	{
+		score_t D, H, V;
+		std::atomic<int64_t> row_ready{ -1 }; 
+		std::atomic<int64_t> row_consumed{ -1 };
+	};
+
 	typedef vector<dp_row_gap_info_elem> dp_row_gap_info_t;
 
 	bool cumulate_gap_inserts;
@@ -441,8 +391,8 @@ class CProfile {
 	
 #ifndef NO_PROFILE_PAR
 	// parallel variant of profile alignment
-	void ParAlignSeqProf(CProfile* profile1, CProfile* profile2, uint32_t no_threads, uint32_t rows_per_box);
-	void ParAlignProfProf(CProfile* profile1, CProfile* profile2, uint32_t no_threads, uint32_t rows_per_box);
+	void ParAlignSeqProf(CProfile* profile1, CProfile* profile2, uint32_t no_threads);
+	void ParAlignProfProf(CProfile* profile1, CProfile* profile2, uint32_t no_threads);
 #endif
 
 	void ConstructProfile(CProfile *profile1, CProfile *profile2, CDPMatrix &matrix, dp_row_elem_t &last_row, uint32_t no_threads = 1);
@@ -475,15 +425,15 @@ public:
 
 public:
 	CProfile(CParams *_params = nullptr);
-	CProfile(CParams *_params, refresh::active_thread_pool_v2* atp);
+	CProfile(CParams *_params, refresh::threads::active_thread_pool<>* atp);
 	CProfile(const CGappedSequence &gapped_sequence, CParams *_params);
 	CProfile(const CProfile &profile);
-	CProfile(CProfile *profile1, CProfile *profile2, CParams *_params, uint32_t no_threads, uint32_t no_rows_per_box, refresh::active_thread_pool_v2 *atp);
+	CProfile(CProfile *profile1, CProfile *profile2, CParams *_params, uint32_t no_threads, refresh::threads::active_thread_pool<> *atp);
 	~CProfile();
 
 	bool operator==(const CProfile &profile) const;
 
-	void Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads, uint32_t no_rows_per_box, vector<int> *column_mapping1 = nullptr, vector<int> *column_mapping2 = nullptr);
+	void Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads, vector<int> *column_mapping1 = nullptr, vector<int> *column_mapping2 = nullptr);
 
 	void AppendRawSequence(const CGappedSequence &gs);
 	bool Condense(vector<int> &column_mapping);
@@ -501,7 +451,7 @@ public:
 
 	void Swap(CProfile &profile);
 
-	refresh::active_thread_pool_v2* get_atp() { return atp; }
+	refresh::threads::active_thread_pool<>* get_atp() { return atp; }
 };
 
 #endif

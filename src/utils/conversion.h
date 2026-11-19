@@ -6,12 +6,16 @@ The homepage of the Kmer-db project is http://sun.aei.polsl.pl/REFRESH/kmer-db
 Authors: Sebastian Deorowicz, Adam Gudys, Maciej Dlugosz, Marek Kokot, Agnieszka Danek
 */
 
+#include <refresh/conversions/lib/numeric_conversions.h>
+
 #include <memory>
 #include <string>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
 
+#if 0
+// !!! FIXME: Remove this part after validation of the new implementation
 // ************************************************************************************
 class NumericConversions
 {
@@ -118,18 +122,20 @@ public:
 		return r1 + r2;
 	}
 };
-
+#endif
 
 // integral specialization
 template <typename Integer, typename std::enable_if<std::is_integral<Integer>::value, int>::type* = nullptr>
 int num2str(Integer val, char *out) {
-	return NumericConversions::Int2PChar((uint64_t)val, out);
+//	return NumericConversions::Int2PChar((uint64_t)val, out);
+	return refresh::conversions::numeric_conversions::uint_to_pchar((uint64_t)val, out);
 }
 
 // floating point specialization
 template <typename Floating, typename std::enable_if<std::is_floating_point<Floating>::value, int>::type* = nullptr>
 int num2str(Floating val, char *out) {
-	return NumericConversions::Double2PChar((double)val, 6, out);
+//	return NumericConversions::Double2PChar((double)val, 6, out);
+	return refresh::conversions::numeric_conversions::real_to_pchar((double)val, out, 6);
 }
 
 // pair specialization

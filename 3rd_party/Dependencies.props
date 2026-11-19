@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?> 
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003"> 
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'"> 
+    <CustomLibs>hwloc.lib;isa-l_static.lib;deflatestatic.lib;zlibstatic-ngd.lib;</CustomLibs> 
+  </PropertyGroup> 
+  <PropertyGroup Condition="'$(Configuration)'=='Release'"> 
+    <CustomLibs>hwloc.lib;isa-l_static.lib;deflatestatic.lib;zlibstatic-ng.lib;</CustomLibs> 
+  </PropertyGroup> 
+  <ItemDefinitionGroup> 
+    <ClCompile> 
+      <AdditionalIncludeDirectories>$(SolutionDir)3rd_party\hwloc_vs\build\include;$(SolutionDir)3rd_party\isa-l;$(SolutionDir)3rd_party\isa-l\include;$(SolutionDir)3rd_party\libdeflate;$(SolutionDir)3rd_party\mimalloc\include;$(SolutionDir)3rd_party;$(SolutionDir)3rd_party\zlib-ng\build-vs;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories> 
+    </ClCompile> 
+    <Link> 
+      <AdditionalLibraryDirectories>$(SolutionDir)3rd_party\hwloc_vs\build\lib;$(SolutionDir)3rd_party\isa-l;$(SolutionDir)3rd_party\libdeflate\build_vs\$(Configuration);$(SolutionDir)3rd_party\zlib-ng\build-vs\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories> 
+      <AdditionalDependencies>$(CustomLibs)%(AdditionalDependencies)</AdditionalDependencies> 
+    </Link> 
+  </ItemDefinitionGroup> 
+</Project> 

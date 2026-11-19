@@ -63,11 +63,6 @@ jobs:
       matrix:
         machine: [x64_linux, arm64_linux, x64_mac, arm64_mac]
         compiler: [11, 12, 13]
-        include:
-        - {machine: x64_linux, platform: avx2}
-        - {machine: arm64_linux, platform: arm8}
-        - {machine: x64_mac, platform: avx2}
-        - {machine: arm64_mac, platform: m1}
         exclude:
         - {machine: arm64_linux, compiler: 13}
 
@@ -76,7 +71,7 @@ jobs:
     steps:
     - name: make
       run: | 
-        gmake -j32 CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} PLATFORM=${{matrix.platform}} STATIC_LINK=true
+        gmake -j32 CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} STATIC_LINK=true
         ./bin/famsa
         cp ./bin/famsa ./famsa.${{matrix.compiler}}
         gmake clean
@@ -441,19 +436,14 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [11, 12, 13]
-        platform: [none, sse4, avx]
+        simd: [none, sse, avx, avx2, avx512]
         INPUT: [adeno_fiber] 
          
     steps:
-    - name: clean
-      run: gmake clean
-    - name: make (${{matrix.compiler}}, CPU extension ${{matrix.platform}})
-      run: | 
-         gmake -j32 CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} PLATFORM=${{matrix.platform}} STATIC_LINK=true
-    - name: distance calculation
+    - name: distance calculation  (${{matrix.compiler}}, CPU extension ${{matrix.simd}})
       run: |
-        ./bin/famsa -dist_export ./test/${{matrix.INPUT}}/${{matrix.INPUT}} dist.csv
-        diff --strip-trailing-cr dist.csv ./test/${{matrix.INPUT}}/dist.csv 
+       ./famsa.${{matrix.compiler}} -dist_export ./test/${{matrix.INPUT}}/${{matrix.INPUT}} dist.csv -simd_level ${{matrix.simd}}
+       diff --strip-trailing-cr dist.csv ./test/${{matrix.INPUT}}/dist.csv 
 
 ########################################################################################
   huge-tree:

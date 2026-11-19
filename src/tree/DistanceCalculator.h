@@ -7,6 +7,9 @@ private:
 	string out_file;
 	bool generate_square_matrix;
 	bool calculate_pid;
+
+	bool should_spread_bandwidth(int n_seq, uint64_t total_seq_bytes, int n_used_threads) const;
+
 public:
 	DistanceCalculator(
 		int n_threads, 
@@ -22,5 +25,4 @@ public:
 
 protected:
 	void run(std::vector<CSequence*>& sequences, tree_structure& tree) override;
-
 };

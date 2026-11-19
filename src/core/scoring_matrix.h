@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _SCORING_MATRIX_H
@@ -11,10 +10,118 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 
 #include <array>
 #include <cassert>
+#include <numeric>
+#include <string>
+#include <stdexcept>
+
+namespace {
+	constexpr int POS_X_AMINOACID = 22;
+
+	using matrix5_t = std::array<std::array<double, 5>, 5>;
+	using matrix15_t = std::array<std::array<double, 15>, 15>;
+	using matrix24_t = std::array<std::array<double, 24>, 24>;
+
+	constexpr matrix24_t adjust_Xs(const matrix24_t& matrix, const std::array<double, 24>& freqs)
+	{
+		matrix24_t adjusted = matrix;
+
+		double sum_freqs = 0.0;
+		for (double f : freqs)
+			sum_freqs += f;
+
+		double XX_score = 0.0;
+		for (int i = 0; i < POS_X_AMINOACID; ++i)
+		{
+			double X_score = 0.0;
+			for (int j = 0; j < POS_X_AMINOACID; ++j)
+				X_score += adjusted[i][j] * freqs[j] / sum_freqs;
+			adjusted[i][POS_X_AMINOACID] = X_score;
+			XX_score += X_score * freqs[i] / sum_freqs;
+		}
+		adjusted[POS_X_AMINOACID][POS_X_AMINOACID] = XX_score;
+		return adjusted;
+	}
+
+	constexpr matrix24_t small_to_full(const matrix5_t& small)
+	{
+		matrix24_t full{};
+		for (size_t i = 0; i < 24; i++)
+			for (size_t j = 0; j < 24; j++)
+				full[i][j] = small[4][4];
+		full[0][0] = small[0][0];  full[0][4] = small[0][1];  full[0][7] = small[0][2];  full[0][16] = small[0][3];
+		full[4][0] = small[1][0];  full[4][4] = small[1][1];  full[4][7] = small[1][2];  full[4][16] = small[1][3];
+		full[7][0] = small[2][0];  full[7][4] = small[2][1];  full[7][7] = small[2][2];  full[7][16] = small[2][3];
+		full[16][0] = small[3][0]; full[16][4] = small[3][1]; full[16][7] = small[3][2]; full[16][16] = small[3][3];
+		return full;
+	}
+
+	constexpr matrix24_t small_to_full(const matrix15_t& small)
+	{
+		matrix24_t full{};
+		for (size_t i = 0; i < 24; i++)
+			for (size_t j = 0; j < 24; j++)
+				full[i][j] = small[14][14];
+
+		// index_map[full_index] = small_index, or -1 if not present in the small matrix
+		constexpr std::array<int, 24> index_map = []() {
+			std::array<int, 24> m{};
+			for (int& v : m)
+				v = -1;
+			m[0] = 0;	// A
+			m[16] = 1;	// T
+			m[7] = 2;	// G
+			m[4] = 3;	// C
+			m[15] = 4;	// S
+			m[17] = 5;	// W
+			m[1] = 6;	// R
+			m[18] = 7;	// Y
+			m[11] = 8;	// K
+			m[12] = 9;	// M
+			m[20] = 10;	// B
+			m[19] = 11;	// V
+			m[8] = 12;	// H
+			m[3] = 13;	// D
+			m[2] = 14;	// N
+			// U ?
+			return m;
+		}();
+
+		for(size_t i = 0; i < 24; ++i)
+		{
+			int mi = index_map[i];
+			if (mi < 0)
+				continue;
+
+			for(size_t j = 0; j < 24; ++j)
+			{
+				int mj = index_map[j];
+				if (mj < 0)
+					continue;
+
+				full[i][j] = small[mi][mj];
+			}
+		}
+
+		return full;
+	}
+}
 
 class ScoringMatrices
 {
-	inline static std::array<std::array<double, 24>, 24> MIQS = { {
+public:
+	using matrix5_type_t = std::array<std::array<double, 5>, 5>;
+	using matrix15_type_t = std::array<std::array<double, 15>, 15>;
+	using matrix24_type_t = std::array<std::array<double, 24>, 24>;
+
+private:
+	// Based on https://www.uniprot.org/uniprotkb/statistics#amino-acid-composition (2026-07-27)
+	inline static constexpr std::array<double, 24> aminoacid_frequencies = {
+	//	A       R       N       D       C       Q       E       G       H       I       L       K       M       F       P       S       T       W       Y       V       B     Z     X     *
+		0.0875, 0.0590, 0.0379, 0.0548, 0.0146, 0.0395, 0.0634, 0.0707, 0.0233, 0.0514, 0.0972, 0.0501, 0.0227, 0.0378, 0.0526, 0.0730, 0.0559, 0.0128, 0.0279, 0.0678, 0,    0,    0,    0
+	};
+
+	// MIQS
+	inline static constexpr matrix24_type_t MIQS = { {
 			//	   A     R     N     D     C     Q     E     G     H     I     L     K     M     F     P     S     T     W     Y     V     B     Z     X     *
 				{3.2, -1.3, -0.4, -0.4,  1.5, -0.2, -0.4,  0.4, -1.2, -1.3, -1.4, -0.7, -1.0, -2.3, -0.1,  0.8,  0.8, -3.6, -2.4,  0.0, -6.1, -6.1, -6.1, -6.1},	// A
 				{ -1.3,  6.2, -0.1, -1.5, -2.7,  1.8, -0.7, -1.9,  0.9, -2.4, -2.5,  3.3, -1.1, -3.3, -1.1, -0.3, -0.9, -3.8, -1.9, -2.3, -6.1, -6.1, -6.1, -6.1},	// R
@@ -43,7 +150,7 @@ class ScoringMatrices
 		} };
 
 	// PFASUM 31
-	inline static std::array<std::array<double, 24>, 24> PFASUM31 = { {
+	inline static constexpr matrix24_type_t PFASUM31 = { {
 		{	3.038250	,	-0.768000	,	-0.968400	,	-1.078725	,	0.511875	,	-0.359175	,	-0.510900	,	0.341100	,	-1.273725	,	-0.624825	,	-0.590475	,	-0.797175	,	-0.157125	,	-1.149675	,	-0.444900	,	0.618375	,	0.100200	,	-1.643550	,	-1.390875	,	0.184950	,	-4.029075	,	-3.451950	,	-13.34130, -10	},
 		{	-0.768000	,	5.170050	,	0.355125	,	-0.032175	,	-2.350125	,	1.538700	,	0.861975	,	-1.276350	,	0.778125	,	-2.769525	,	-2.352525	,	2.538825	,	-1.537800	,	-2.799075	,	-0.670200	,	-0.161625	,	-0.269325	,	-1.494375	,	-1.211625	,	-2.260350	,	-2.854725	,	-1.865400	,	-13.34925, -10	},
 		{	-0.968400	,	0.355125	,	4.998000	,	2.110725	,	-1.937775	,	0.921150	,	0.812475	,	0.376350	,	0.846450	,	-3.230325	,	-3.170400	,	1.046625	,	-2.008800	,	-2.874900	,	-0.513000	,	1.026975	,	0.429675	,	-2.762400	,	-1.302975	,	-2.781975	,	-0.939300	,	-2.145450	,	-13.26683, -10	},
@@ -71,7 +178,7 @@ class ScoringMatrices
 		} };
 
 	// PFASUM 43
-	inline static std::array<std::array<double, 24>, 24> PFASUM43 = { {
+	inline static constexpr matrix24_type_t PFASUM43 = { {
 		{	3.602925	,	-0.945825	,	-1.150350	,	-1.229775	,	0.492375	,	-0.457575	,	-0.574350	,	0.284250	,	-1.438200	,	-0.863925	,	-0.872400	,	-0.921750	,	-0.335475	,	-1.544625	,	-0.513600	,	0.729375	,	0.063900	,	-2.088525	,	-1.773075	,	0.136200	,	-4.194675	,	-3.529575	,	-13.40048	,	-11	},
 		{	-0.945825	,	5.731950	,	0.223200	,	-0.320850	,	-2.810025	,	1.603350	,	0.711900	,	-1.578450	,	0.809250	,	-3.125925	,	-2.697225	,	2.750175	,	-1.748550	,	-3.287625	,	-0.984225	,	-0.249525	,	-0.368550	,	-1.833225	,	-1.481550	,	-2.586375	,	-3.073275	,	-1.927425	,	-13.41682	,	-11	},
 		{	-1.150350	,	0.223200	,	5.742150	,	2.227200	,	-2.314125	,	0.881700	,	0.696075	,	0.298575	,	1.008825	,	-3.707475	,	-3.654825	,	0.983700	,	-2.317875	,	-3.330300	,	-0.792675	,	1.094775	,	0.375975	,	-3.303450	,	-1.572600	,	-3.231750	,	-0.538875	,	-2.232450	,	-13.31977	,	-11	},
@@ -99,7 +206,7 @@ class ScoringMatrices
 		} };
 
 	// PFASUM 60
-	inline static std::array<std::array<double, 24>, 24> PFASUM60 = { {
+	inline static constexpr matrix24_type_t PFASUM60 = { {
 		{	4.5976	,	-1.3877	,	-1.5094	,	-1.6200	,	0.3443	,	-0.6794	,	-0.7453	,	0.0690	,	-1.8996	,	-1.3915	,	-1.4982	,	-1.1556	,	-0.8113	,	-2.3356	,	-0.7663	,	0.9273	,	-0.0135	,	-2.9811	,	-2.5751	,	-0.0227	,	-4.5728	,	-3.7205	,	-13.5359	,	-12	},
 		{	-1.3877	,	6.9106	,	-0.1147	,	-1.0139	,	-3.5672	,	1.5690	,	0.2656	,	-2.3639	,	0.6761	,	-3.8989	,	-3.3712	,	3.1017	,	-2.2842	,	-4.2747	,	-1.7280	,	-0.6450	,	-0.7979	,	-2.5142	,	-2.1591	,	-3.3035	,	-3.6103	,	-2.1998	,	-13.5927	,	-12	},
 		{	-1.5094	,	-0.1147	,	7.1795	,	2.3272	,	-2.7875	,	0.7388	,	0.4108	,	-0.0253	,	1.1905	,	-4.5785	,	-4.4878	,	0.7667	,	-2.9155	,	-4.2340	,	-1.4217	,	1.1340	,	0.2458	,	-4.2144	,	-2.1544	,	-3.9544	,	0.2095	,	-2.4635	,	-13.4408	,	-12	},
@@ -126,10 +233,92 @@ class ScoringMatrices
 		{	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	-12.0000	,	15	}
 		} };
 
-	public:
-		enum class matrix_type_t { MIQS, PFASUM31, PFASUM43, PFASUM60};
+	inline static constexpr matrix24_type_t PFASUM31X = adjust_Xs(PFASUM31, aminoacid_frequencies);
+	inline static constexpr matrix24_type_t PFASUM43X = adjust_Xs(PFASUM43, aminoacid_frequencies);
+	inline static constexpr matrix24_type_t PFASUM60X = adjust_Xs(PFASUM60, aminoacid_frequencies);
 
-		static inline std::array<std::array<double, 24>, 24>& get_matrix(const matrix_type_t matrix_type)
+	// DNA identity
+	inline static constexpr matrix5_type_t small_DNA_identity = { {
+			//	  A   C     G     T     N
+				{1,  -1,  -1,  -1,   -1},	// A
+				{-1,  1,  -1,  -1,   -1},	// C
+				{-1,  -1,  1,  -1,   -1},	// G
+				{-1,  -1,  -1,  1,   -1},	// T
+				{-1, -1, -1, -1, -1}
+		} };
+
+	inline static constexpr matrix24_type_t DNA_identity = small_to_full(small_DNA_identity);
+
+	// DNA HOXD
+	inline static constexpr matrix5_type_t small_DNA_HOXD = { {
+			//	  A   C     G     T     N
+				{0.91,  -1.14,  -0.31,  -1.23,  -1.25},	// A
+				{-1.14, 1.00,  -1.25,  -0.31,   -1.25},	// C
+				{-0.31, -1.25,  1.00,  -1.14,   -1.25},	// G
+				{-1.23,  -0.31, -1.14,  1.00,   -1.25},	// T
+				{-1.25, -1.25, -1.25, -1.25, -1.25}
+		} };
+
+	inline static constexpr matrix24_type_t DNA_HOXD = small_to_full(small_DNA_HOXD);
+
+	// DNA match_mismatch
+	inline static constexpr matrix5_type_t small_DNA_match_mismatch = { {
+			//	  A   C     G     T     N
+				{5,  -4,  -4,  -4,   -4},	// A
+				{-4,  5,  -4,  -4,   -4},	// C
+				{-4,  -4,  5,  -4,   -4},	// G
+				{-4,  -4,  -4,  5,   -4},	// T
+				{-4, -4, -4, -4, -4}
+		} };
+
+	inline static matrix24_type_t DNA_match_mismatch = small_to_full(small_DNA_match_mismatch);
+
+	// DNA NUC4.4
+	inline static matrix5_type_t small_DNA_nuc44 = { {
+			//	  A   C     G     T     N
+				{5,  -3,  -1,  -3,   -3},	// A
+				{-3,  5,  -3,  -1,   -3},	// C
+				{-1,  -3,  5,  -3,   -3},	// G
+				{-3,  -1,  -3,  5,   -3},	// T
+				{-3, -3, -3, -3, -3}
+		} };
+
+	inline static std::array<std::array<double, 24>, 24> DNA_nuc44 = small_to_full(small_DNA_nuc44);
+
+	// DNAfull
+	inline static matrix15_type_t small_DNA_nuc44full = { {
+			//	A		T		G		C		S		W		R		Y		K		M		B		V		H		D		N		
+			{	5	,	-4	,	-4	,	-4	,	-4	,	1	,	1	,	-4	,	-4	,	1	,	-4	,	-1	,	-1	,	-1	,	-2	}, //	A
+			{	-4	,	5	,	-4	,	-4	,	-4	,	1	,	-4	,	1	,	1	,	-4	,	-1	,	-4	,	-1	,	-1	,	-2	}, //	T
+			{	-4	,	-4	,	5	,	-4	,	1	,	-4	,	1	,	-4	,	1	,	-4	,	-1	,	-1	,	-4	,	-1	,	-2	}, //	G
+			{	-4	,	-4	,	-4	,	5	,	1	,	-4	,	-4	,	1	,	-4	,	1	,	-1	,	-1	,	-1	,	-4	,	-2	}, //	C
+			{	-4	,	-4	,	1	,	1	,	-1	,	-4	,	-2	,	-2	,	-2	,	-2	,	-1	,	-1	,	-3	,	-3	,	-1	}, //	S
+			{	1	,	1	,	-4	,	-4	,	-4	,	-1	,	-2	,	-2	,	-2	,	-2	,	-3	,	-3	,	-1	,	-1	,	-1	}, //	W
+			{	1	,	-4	,	1	,	-4	,	-2	,	-2	,	-1	,	-4	,	-2	,	-2	,	-3	,	-1	,	-3	,	-1	,	-1	}, //	R
+			{	-4	,	1	,	-4	,	1	,	-2	,	-2	,	-4	,	-1	,	-2	,	-2	,	-1	,	-3	,	-1	,	-3	,	-1	}, //	Y
+			{	-4	,	1	,	1	,	-4	,	-2	,	-2	,	-2	,	-2	,	-1	,	-4	,	-1	,	-3	,	-3	,	-1	,	-1	}, //	K
+			{	1	,	-4	,	-4	,	1	,	-2	,	-2	,	-2	,	-2	,	-4	,	-1	,	-3	,	-1	,	-1	,	-3	,	-1	}, //	M
+			{	-4	,	-1	,	-1	,	-1	,	-1	,	-3	,	-3	,	-1	,	-1	,	-3	,	-1	,	-2	,	-2	,	-2	,	-1	}, //	B
+			{	-1	,	-4	,	-1	,	-1	,	-1	,	-3	,	-1	,	-3	,	-3	,	-1	,	-2	,	-1	,	-2	,	-2	,	-1	}, //	V
+			{	-1	,	-1	,	-4	,	-1	,	-3	,	-1	,	-3	,	-1	,	-3	,	-1	,	-2	,	-2	,	-1	,	-2	,	-1	}, //	H
+			{	-1	,	-1	,	-1	,	-4	,	-3	,	-1	,	-1	,	-3	,	-1	,	-3	,	-2	,	-2	,	-2	,	-1	,	-1	}, //	D
+			{	-2	,	-2	,	-2	,	-2	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	,	-1	} //	N
+			} };
+
+	inline static std::array<std::array<double, 24>, 24> DNA_nuc44full = small_to_full(small_DNA_nuc44full);
+
+	public:
+		enum class matrix_type_t {
+			MIQS, PFASUM31, PFASUM43, PFASUM60, PFASUM31X, PFASUM43X, PFASUM60X,
+		DNA_identity, DNA_HOXD, DNA_match_mismatch, DNA_nuc44, DNA_nuc44full
+		};
+
+		inline static const std::array<double, 24> &get_aminoacids_frequencies()
+		{
+			return aminoacid_frequencies;
+		}
+
+		static inline const matrix24_type_t& get_matrix(const matrix_type_t matrix_type)
 		{
 			switch (matrix_type) {
 			case matrix_type_t::MIQS:
@@ -140,6 +329,22 @@ class ScoringMatrices
 				return PFASUM43;
 			case matrix_type_t::PFASUM60:
 				return PFASUM60;
+			case matrix_type_t::PFASUM31X:
+				return PFASUM31X;
+			case matrix_type_t::PFASUM43X:
+				return PFASUM43X;
+			case matrix_type_t::PFASUM60X:
+				return PFASUM60X;
+			case matrix_type_t::DNA_identity:
+				return DNA_identity;
+			case matrix_type_t::DNA_HOXD:
+				return DNA_HOXD;
+			case matrix_type_t::DNA_match_mismatch:
+				return DNA_match_mismatch;
+			case matrix_type_t::DNA_nuc44:
+				return DNA_nuc44;
+			case matrix_type_t::DNA_nuc44full:
+				return DNA_nuc44full;
 			default:
 				assert(0);
 			}
@@ -148,10 +353,18 @@ class ScoringMatrices
 
 		static std::string toString(matrix_type_t v) {
 			switch (v) {
-			case matrix_type_t::MIQS:		return "MIQS";
-			case matrix_type_t::PFASUM31:	return "PFASUM31";
-			case matrix_type_t::PFASUM43:	return "PFASUM43";
-			case matrix_type_t::PFASUM60:	return "PFASUM60";
+			case matrix_type_t::MIQS:			return "MIQS";
+			case matrix_type_t::PFASUM31:		return "PFASUM31";
+			case matrix_type_t::PFASUM43:		return "PFASUM43";
+			case matrix_type_t::PFASUM60:		return "PFASUM60";
+			case matrix_type_t::PFASUM31X:		return "PFASUM31X";
+			case matrix_type_t::PFASUM43X:		return "PFASUM43X";
+			case matrix_type_t::PFASUM60X:		return "PFASUM60X";
+			case matrix_type_t::DNA_HOXD:		return "DNA_HOXD";
+			case matrix_type_t::DNA_identity:	return "DNA_identity";
+			case matrix_type_t::DNA_match_mismatch:	return "DNA_match_mismatch";
+			case matrix_type_t::DNA_nuc44:		return "DNA_nuc44";
+			case matrix_type_t::DNA_nuc44full:  return "DNA_nuc44full";
 			default:
 				throw new std::runtime_error("Error: Illegal scoring matrix type.");
 			}
@@ -164,6 +377,14 @@ class ScoringMatrices
 			if (name == "PFASUM31" || name == "pfasum31") { return matrix_type_t::PFASUM31; }
 			if (name == "PFASUM43" || name == "pfasum43") { return matrix_type_t::PFASUM43; }
 			if (name == "PFASUM60" || name == "pfasum60") { return matrix_type_t::PFASUM60; }
+			if (name == "PFASUM31X" || name == "pfasum31x") { return matrix_type_t::PFASUM31X; }
+			if (name == "PFASUM43X" || name == "pfasum43x") { return matrix_type_t::PFASUM43X; }
+			if (name == "PFASUM60X" || name == "pfasum60x") { return matrix_type_t::PFASUM60X; }
+			if (name == "DNA_identity" || name == "dna_identity") { return matrix_type_t::DNA_identity; }
+			if (name == "DNA_HOXD" || name == "dna_hoxd") { return matrix_type_t::DNA_HOXD; }
+			if (name == "DNA_match_mismatch" || name == "dna_match_mismatch") { return matrix_type_t::DNA_match_mismatch; }
+			if (name == "DNA_nuc44" || name == "dna_nuc44") { return matrix_type_t::DNA_nuc44; }
+			if (name == "DNA_nuc44full" || name == "dna_nuc44full") { return matrix_type_t::DNA_nuc44full; }
 
 			// something went wrong
 			throw new std::runtime_error("Error: Illegal scoring matrix type.");

@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _PARAMS_H
@@ -56,12 +55,12 @@ private:
 	const string OPTION_MEDOID_THRESHOLD = "-medoid_threshold";
 	const string OPTION_MEDOID_EVALS = "-medoid_evals";
 	
+public:
 	double gap_open_base					= 14.85;
 	double gap_ext_base						= 1.25;
 	double gap_term_open_base				= 0.66;
 	double gap_term_ext_base				= 0.66;
 	
-public:	
 //	ScoringMatrices::matrix_type_t matrix_type = ScoringMatrices::matrix_type_t::MIQS;
 	ScoringMatrices::matrix_type_t matrix_type = ScoringMatrices::matrix_type_t::PFASUM43;
 
@@ -87,7 +86,7 @@ public:
 	GT::Heuristic gt_heuristic		= GT::None;
 //	Distance distance				= Distance::indel_div_lcs;
 	Distance distance				= Distance::indel075_div_lcs;
-	
+
 	int guide_tree_seed				= 0;
 
 	struct {
@@ -101,14 +100,12 @@ public:
 
 	} medoid;
 
-
 	string guide_tree_in_file;
 	bool export_distances				= false;
 	bool export_tree					= false;
 	bool generate_square_matrix			= false;
 	bool calculate_pid					= false;
 	bool keepDuplicates					= false;
-	
 	
 	bool test_ref_sequences		   		= false;
 	uint64_t ref_seq_subtree_size = 0;
@@ -119,6 +116,11 @@ public:
 	
 	bool gzippd_output					= false;
 	int gzip_level						= 7;
+
+	uint64_t gt_thr_L3 = 200'000;
+	bool gt_thr_L3_explicit = false;		// true only if -gt_thr_L3 was given explicitly on the
+											// command line; otherwise the guide-tree thread affinity
+											// policy is chosen automatically from the detected CPU cache topology
 	
 	bool remove_rare_columns = false;	
 	float rare_column_threshold = 0.1f;
@@ -138,6 +140,8 @@ public:
 
 	vector<vector<score_t>> score_matrix;
 	vector<score_t> score_vector;
+
+	string simd_level_str = "auto";
 
 	CParams();
 	bool parse(int argc, char** argv, bool& showExpert);

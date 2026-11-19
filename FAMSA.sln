@@ -4,6 +4,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 VisualStudioVersion = 17.1.32228.430
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "famsa", "src\famsa.vcxproj", "{CDAA5F75-7B1B-4E32-82E3-1026DDEAFFC5}"
+	ProjectSection(ProjectDependencies) = postProject
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E} = {A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "refresh_prebuild", "3rd_party\refresh_prebuild\refresh_prebuild.vcxproj", "{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -27,12 +32,24 @@ Global
 		{CDAA5F75-7B1B-4E32-82E3-1026DDEAFFC5}.Release|x64.Build.0 = Release|x64
 		{CDAA5F75-7B1B-4E32-82E3-1026DDEAFFC5}.Release|x86.ActiveCfg = Release|Win32
 		{CDAA5F75-7B1B-4E32-82E3-1026DDEAFFC5}.Release|x86.Build.0 = Release|Win32
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|ARM64.ActiveCfg = Debug|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|ARM64.Build.0 = Debug|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|x64.ActiveCfg = Debug|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|x64.Build.0 = Debug|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|x86.ActiveCfg = Debug|Win32
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Debug|x86.Build.0 = Debug|Win32
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|ARM64.ActiveCfg = Release|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|ARM64.Build.0 = Release|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|x64.ActiveCfg = Release|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|x64.Build.0 = Release|x64
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|x86.ActiveCfg = Release|Win32
+		{A4C1A9FF-DD26-4680-BF2A-0DE3BCD88F4E}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
-		VisualSVNWorkingCopyRoot = .
 		SolutionGuid = {08EB8121-BD6D-40C2-AEB5-E191519A8D66}
+		VisualSVNWorkingCopyRoot = .
 	EndGlobalSection
 EndGlobal

@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FAMSA — Multiple Sequence Alignment</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    background: #f5f5f0;
+    color: #1a1a1a;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 820px;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+
+  .subtitle {
+    color: #666;
+    font-size: 14px;
+    margin-bottom: 2rem;
+  }
+
+  .card {
+    background: #fff;
+    border: 0.5px solid #ddd;
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #888;
+    margin-bottom: 0.75rem;
+  }
+
+  /* Drop zone */
+  .dropzone {
+    border: 1.5px dashed #ccc;
+    border-radius: 8px;
+    padding: 2.5rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+
+  .dropzone:hover, .dropzone.drag-over {
+    border-color: #4a7de8;
+    background: #f0f5ff;
+  }
+
+  .dropzone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .dropzone-icon {
+    font-size: 2rem;
+    margin-bottom: 0.5rem;
+    color: #aaa;
+  }
+
+  .dropzone-text {
+    color: #555;
+    font-size: 14px;
+  }
+
+  .dropzone-hint {
+    color: #999;
+    font-size: 13px;
+    margin-top: 0.25rem;
+  }
+
+  .file-chosen {
+    margin-top: 0.75rem;
+    font-size: 13px;
+    color: #3a6fd8;
+    font-weight: 500;
+  }
+
+  /* Input tabs */
+  .input-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid #e0e0e0;
+    margin-bottom: 1rem;
+  }
+
+  .input-tab {
+    padding: 6px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #666;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    margin-bottom: -1px;
+    transition: color 0.15s, border-color 0.15s;
+  }
+
+  .input-tab.active {
+    color: #2a5bd8;
+    border-bottom-color: #2a5bd8;
+  }
+
+  .paste-area {
+    width: 100%;
+    height: 140px;
+    padding: 8px 10px;
+    border: 0.5px solid #ccc;
+    border-radius: 8px;
+    font-family: 'Menlo', 'Consolas', monospace;
+    font-size: 12px;
+    resize: vertical;
+    color: #1a1a1a;
+    background: #fafafa;
+    outline: none;
+    line-height: 1.5;
+  }
+
+  .paste-area:focus {
+    border-color: #4a7de8;
+    box-shadow: 0 0 0 2px rgba(74,125,232,0.15);
+  }
+
+  .input-stats {
+    margin-top: 0.6rem;
+    font-size: 12.5px;
+    color: #666;
+    background: #f5f5f0;
+    border-radius: 6px;
+    padding: 5px 10px;
+  }
+
+  /* Options */
+  .options-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+  }
+
+  .option-group label {
+    display: block;
+    font-size: 13px;
+    color: #555;
+    margin-bottom: 4px;
+  }
+
+  .option-group select,
+  .option-group input[type="number"] {
+    width: 100%;
+    padding: 6px 10px;
+    border: 0.5px solid #ccc;
+    border-radius: 6px;
+    font-size: 14px;
+    background: #fff;
+    color: #1a1a1a;
+    appearance: none;
+    -webkit-appearance: none;
+    outline: none;
+  }
+
+  .option-group select:focus,
+  .option-group input:focus {
+    border-color: #4a7de8;
+    box-shadow: 0 0 0 2px rgba(74,125,232,0.15);
+  }
+
+  /* Run / Stop / Clear buttons */
+  .btn-row {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+
+  .run-btn {
+    flex: 1;
+    padding: 0.7rem;
+    background: #2a5bd8;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .run-btn:hover:not(:disabled) { background: #1e4ac0; }
+  .run-btn:disabled { background: #9db3e8; cursor: not-allowed; }
+
+  .stop-btn {
+    padding: 0.7rem 1.2rem;
+    background: #c0392b;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .stop-btn:hover { background: #a93226; }
+
+  .clear-btn {
+    padding: 0.7rem 1.2rem;
+    background: transparent;
+    color: #666;
+    border: 0.5px solid #ccc;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .clear-btn:hover { background: #f0f0f0; border-color: #bbb; }
+
+  /* Log */
+  .log {
+    background: #1a1a1a;
+    color: #d4d4d4;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    font-family: 'Menlo', 'Consolas', monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    min-height: 80px;
+    max-height: 260px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .log .info  { color: #9cdcfe; }
+  .log .ok    { color: #4ec9b0; }
+  .log .warn  { color: #ce9178; }
+  .log .err   { color: #f48771; }
+
+  /* Result */
+  .result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+  }
+
+  .result-stats {
+    font-size: 13px;
+    color: #666;
+  }
+
+  .download-btn {
+    padding: 5px 14px;
+    background: transparent;
+    border: 0.5px solid #ccc;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    color: #333;
+    transition: background 0.1s, border-color 0.1s;
+  }
+
+  .download-btn:hover { background: #f0f0f0; border-color: #bbb; }
+
+  /* Canvas alignment viewer */
+  .aln-viewer {
+    position: relative;
+    height: 460px;
+    border: 0.5px solid #ddd;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fff;
+    contain: content;
+  }
+
+  .aln-scroll {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    cursor: pointer;
+  }
+
+  .aln-spacer { position: relative; }
+
+  .aln-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: none;
+    display: block;
+  }
+
+  .aln-tip {
+    position: fixed;
+    z-index: 9999;
+    background: #1a1a2e;
+    color: #ccc;
+    font: 12px 'Menlo', Consolas, monospace;
+    /* line-height 1.45 adds (1.45-1)/2*12 ≈ 2.7px half-leading top & bottom.
+       padding-top/bottom 3px + 2.7px ≈ 6px perceived — matches left/right 6px. */
+    line-height: 1.45;
+    padding: 3px 6px;
+    border-radius: 8px;
+    pointer-events: auto;
+    max-width: 320px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+    white-space: pre;
+    user-select: none;
+  }
+
+  /* Gap filter row */
+  .gap-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+    font-size: 13px;
+    color: #555;
+  }
+  .gap-filter-row input[type="range"] {
+    flex: 1;
+    accent-color: #4a7de8;
+  }
+  .gap-filter-num {
+    width: 54px;
+    padding: 2px 5px;
+    border: 0.5px solid #ccc;
+    border-radius: 5px;
+    font-size: 13px;
+    text-align: right;
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .gap-filter-num::-webkit-inner-spin-button,
+  .gap-filter-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .gap-filter-info {
+    font-size: 12px;
+    color: #888;
+    min-height: 16px;
+    margin-top: 2px;
+    text-align: right;
+  }
+
+  /* Collapsible log */
+  details.log-card { padding: 0; }
+  details.log-card summary {
+    padding: 0.75rem 1.5rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  details.log-card summary::-webkit-details-marker { display: none; }
+  details.log-card summary::after {
+    content: '▸';
+    font-size: 11px;
+    color: #aaa;
+    margin-left: auto;
+  }
+  details.log-card[open] summary::after { content: '▾'; }
+  details.log-card .log { margin: 0 1rem 1rem; border-radius: 6px; }
+
+  /* Example button */
+  .example-btn {
+    padding: 3px 10px;
+    font-size: 12px;
+    background: transparent;
+    border: 0.5px solid #bbb;
+    border-radius: 5px;
+    color: #555;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .example-btn:hover { background: #f0f0f0; }
+
+  /* Fullscreen viewer */
+  .aln-viewer.fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 8888;
+    border-radius: 0;
+    height: 100dvh !important;
+    contain: none;
+  }
+
+  .aln-expand-btn {
+    padding: 5px 10px;
+    background: transparent;
+    border: 0.5px solid #ccc;
+    border-radius: 6px;
+    font-size: 15px;
+    cursor: pointer;
+    color: #555;
+    transition: background 0.1s;
+  }
+  .aln-expand-btn:hover { background: #f0f0f0; }
+
+  /* Wide mode — result card breaks out of the 820px container */
+  #result-card.wide-mode {
+    width: 100vw;
+    max-width: 100vw;
+    margin-left: calc(-50vw + 50%);
+    margin-right: calc(-50vw + 50%);
+    border-radius: 0;
+  }
+
+  /* Stage timing */
+  .ring-time {
+    font-size: 12px;
+    color: #888;
+    text-align: center;
+    margin-top: 2px;
+    min-height: 16px;
+  }
+
+  .footer {
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 0.5px solid #ddd;
+    font-size: 12.5px;
+    color: #777;
+    line-height: 1.6;
+  }
+
+  .footer p { margin-bottom: 0.4rem; }
+  .footer p:last-child { margin-bottom: 0; }
+
+  .footer a {
+    color: #3a6fd8;
+    text-decoration: none;
+  }
+
+  .footer a:hover { text-decoration: underline; }
+
+  .footer-privacy summary {
+    cursor: pointer;
+    color: #3a6fd8;
+    list-style: none;
+    user-select: none;
+  }
+  .footer-privacy summary::-webkit-details-marker { display: none; }
+  .footer-privacy summary::before { content: '▸ '; }
+  .footer-privacy[open] summary::before { content: '▾ '; }
+  .footer-privacy p { margin: 0.5rem 0 0; }
+
+  .hidden { display: none; }
+
+  /* Progress circles */
+  .progress-circles {
+    display: flex;
+    gap: 2.5rem;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0.75rem 0;
+  }
+
+  .progress-ring-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .progress-ring-label {
+    font-size: 12px;
+    color: #666;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .progress-ring-bg {
+    fill: none;
+    stroke: #e8e8e8;
+    stroke-width: 8;
+  }
+
+  .progress-ring-fill {
+    fill: none;
+    stroke: #4a7de8;
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-dasharray: 251.3;
+    stroke-dashoffset: 251.3;
+    transition: stroke-dashoffset 0.25s ease;
+  }
+
+  .progress-ring-fill.done {
+    stroke: #4ec9b0;
+  }
+
+  .progress-ring-text {
+    fill: #1a1a1a;
+    font-size: 18px;
+    font-family: system-ui, sans-serif;
+    font-weight: 600;
+    text-anchor: middle;
+    dominant-baseline: middle;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>FAMSA <span id="famsa-version" style="font-size:0.45em;font-weight:400;opacity:0.6;vertical-align:middle"></span></h1>
+  <p class="subtitle">Fast and Accurate Multiple Sequence Alignment</p>
+
+  <!-- Input -->
+  <div class="card">
+    <div class="card-title">Input sequences</div>
+    <div class="input-tabs">
+      <button class="input-tab active" id="tab-paste">Paste sequences</button>
+      <button class="input-tab" id="tab-file">Upload file</button>
+    </div>
+    <div id="panel-paste">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
+        <button class="example-btn" id="example-btn">Example</button>
+      </div>
+      <textarea class="paste-area" id="paste-area"
+        placeholder=">seq1&#10;ACDEFGHIKLMNPQRSTVWY&#10;>seq2&#10;ACDEFGHIKLMNPQRST---"></textarea>
+    </div>
+    <div id="panel-file" class="hidden">
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept=".fasta,.fa,.fna,.faa,.txt">
+        <div class="dropzone-icon">📄</div>
+        <div class="dropzone-text">Drop a FASTA file here or click to browse</div>
+        <div class="dropzone-hint">Accepts .fasta .fa .fna .faa — uncompressed · max 100 MB · max 100,000 sequences</div>
+        <div class="file-chosen hidden" id="file-chosen"></div>
+      </div>
+    </div>
+    <div class="input-stats hidden" id="input-stats"></div>
+
+    <div style="margin-top: 1rem;">
+      <div class="card-title">Options</div>
+      <div class="options-grid">
+        <div class="option-group">
+          <label for="opt-threads">Threads</label>
+          <input type="number" id="opt-threads" value="4" min="1" max="16">
+          <div id="opt-threads-hint" style="font-size:0.75em;opacity:0.55;margin-top:2px"></div>
+        </div>
+        <div class="option-group">
+          <label for="opt-gt">Guide tree</label>
+          <select id="opt-gt">
+            <option value="-gt sl">Single linkage (default)</option>
+            <option value="-gt upgma">UPGMA</option>
+            <option value="-gt nj">Neighbour joining</option>
+          </select>
+        </div>
+        <div class="option-group">
+          <label for="opt-medoidtree">Medoid tree</label>
+          <select id="opt-medoidtree">
+            <option value="">no</option>
+            <option value="-medoidtree">yes</option>
+          </select>
+        </div>
+        <div class="option-group">
+          <label for="opt-refine">Refinement</label>
+          <select id="opt-refine">
+            <option value="">auto</option>
+            <option value="-refine_mode on">on</option>
+            <option value="-refine_mode off">off</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run -->
+  <div class="btn-row">
+    <button class="run-btn" id="run-btn" disabled>Calculate MSA</button>
+    <button class="stop-btn hidden" id="stop-btn">&#9632; Stop</button>
+    <button class="clear-btn" id="clear-btn">Clear</button>
+  </div>
+  <div class="progress-circles hidden" id="progress-wrap">
+    <div class="progress-ring-wrap">
+      <div class="progress-ring-label">Guide tree</div>
+      <svg width="90" height="90" viewBox="0 0 100 100">
+        <circle class="progress-ring-bg" cx="50" cy="50" r="40"/>
+        <circle class="progress-ring-fill" id="ring1-fill" cx="50" cy="50" r="40"
+                transform="rotate(-90 50 50)"/>
+        <text class="progress-ring-text" x="50" y="50" id="ring1-text">0%</text>
+      </svg>
+      <div class="ring-time" id="ring1-time"></div>
+    </div>
+    <div class="progress-ring-wrap">
+      <div class="progress-ring-label">Alignment</div>
+      <svg width="90" height="90" viewBox="0 0 100 100">
+        <circle class="progress-ring-bg" cx="50" cy="50" r="40"/>
+        <circle class="progress-ring-fill" id="ring2-fill" cx="50" cy="50" r="40"
+                transform="rotate(-90 50 50)"/>
+        <text class="progress-ring-text" x="50" y="50" id="ring2-text">0%</text>
+      </svg>
+      <div class="ring-time" id="ring2-time"></div>
+    </div>
+    <div class="progress-ring-wrap">
+      <div class="progress-ring-label">Refinement</div>
+      <svg width="90" height="90" viewBox="0 0 100 100">
+        <circle class="progress-ring-bg" cx="50" cy="50" r="40"/>
+        <circle class="progress-ring-fill" id="ring3-fill" cx="50" cy="50" r="40"
+                transform="rotate(-90 50 50)"/>
+        <text class="progress-ring-text" x="50" y="50" id="ring3-text">0%</text>
+      </svg>
+      <div class="ring-time" id="ring3-time"></div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <details class="card log-card" id="log-details" style="margin-top: 1rem;">
+    <summary><span class="card-title" style="margin:0">Log</span></summary>
+    <div class="log" id="log"><span class="info">Waiting for FAMSA to load…</span></div>
+  </details>
+
+  <!-- Result -->
+  <div class="card hidden" id="result-card">
+    <div class="result-header">
+      <div>
+        <div class="card-title" style="margin-bottom:0">Aligned sequences</div>
+        <div class="result-stats" id="result-stats"></div>
+      </div>
+      <div style="display:flex;gap:0.5rem;align-items:center">
+        <button class="aln-expand-btn" id="aln-wide-btn" title="Expand to full window width">⟷</button>
+        <button class="aln-expand-btn" id="aln-expand-btn" title="Expand to full window">⤢</button>
+        <button class="download-btn" id="download-btn">⬇ Download FASTA</button>
+      </div>
+    </div>
+    <div class="aln-viewer" id="aln-viewer">
+      <div class="aln-scroll" id="aln-scroll">
+        <div class="aln-spacer" id="aln-spacer"></div>
+      </div>
+      <canvas class="aln-canvas" id="aln-canvas"></canvas>
+    </div>
+    <div class="aln-tip hidden" id="aln-tip"><span id="aln-tip-text"></span></div>
+    <div class="gap-filter-row">
+      <span>Hide columns with ≥</span>
+      <input type="number" class="gap-filter-num" id="gap-filter-num" min="0" max="100" value="100">
+      <span>% gaps:</span>
+      <input type="range" id="gap-filter" min="0" max="100" step="1" value="100">
+    </div>
+    <div class="gap-filter-info" id="gap-filter-info"></div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>
+      <strong>Reference:</strong> Gudyś, A., Zieleziński, A., Notredame, C., Deorowicz, S. (2026)
+      Fast and accurate multiple-protein-sequence alignment at scale with FAMSA2. <em>Nature Biotechnology</em>,
+      <a href="https://doi.org/10.1038/s41587-026-03095-3" target="_blank" rel="noopener">https://doi.org/10.1038/s41587-026-03095-3</a>
+    </p>
+    <p>
+      <strong>Full version:</strong>
+      <a href="https://github.com/refresh-bio/FAMSA" target="_blank" rel="noopener">https://github.com/refresh-bio/FAMSA</a>
+    </p>
+    <details class="footer-privacy">
+      <summary>Privacy</summary>
+      <p>
+        This tool runs entirely in your browser (WebAssembly) — the sequences you paste or upload are
+        never sent to any server; alignment happens locally on your device.
+      </p>
+      <p>
+        We use <a href="https://www.goatcounter.com/" target="_blank" rel="noopener">GoatCounter</a>,
+        a cookie-free, privacy-friendly analytics service, to count page visits and completed analyses.
+        No cookies are set, no IP addresses are stored (a temporary in-memory hash is discarded within
+        8 hours), and no personal profile is built. Data is processed on EU-based servers. See
+        GoatCounter's <a href="https://www.goatcounter.com/privacy" target="_blank" rel="noopener">privacy policy</a>
+        for details.
+      </p>
+      <p>
+        Questions? Open an issue on
+        <a href="https://github.com/refresh-bio/FAMSA/issues" target="_blank" rel="noopener">GitHub</a>.
+      </p>
+    </details>
+  </footer>
+</div>
+
+<!--
+  coi-serviceworker sets Cross-Origin-Opener-Policy / Cross-Origin-Embedder-Policy
+  via a service worker, enabling SharedArrayBuffer on GitHub Pages and other hosts
+  that don't allow custom response headers.
+  Source: https://github.com/gzuidhof/coi-serviceworker
+-->
+<script src="coi-serviceworker.js"></script>
+<script src="fflate.js"></script>
+<script>
+  // runLogger is the ONLY path from C++ output to the DOM.
+  // It is non-null only while a run is active.  Setting it to null after
+  // a run ensures any late-arriving worker messages are silently discarded
+  // and never bleed into the next run's log.
+  let runLogger = null;
+  let famsaModule = null;
+</script>
+<script src="famsa.js"></script>
+<script>
+  const logEl      = document.getElementById('log');
+  const runBtn     = document.getElementById('run-btn');
+  const progress   = document.getElementById('progress-wrap');
+  const fileInput  = document.getElementById('file-input');
+  const dropzone   = document.getElementById('dropzone');
+  const fileChosen = document.getElementById('file-chosen');
+  const resultCard  = document.getElementById('result-card');
+  const resultStats = document.getElementById('result-stats');
+  const downloadBtn = document.getElementById('download-btn');
+  const stopBtn    = document.getElementById('stop-btn');
+  const clearBtn   = document.getElementById('clear-btn');
+  const tabFile    = document.getElementById('tab-file');
+  const tabPaste   = document.getElementById('tab-paste');
+  const panelFile  = document.getElementById('panel-file');
+  const panelPaste = document.getElementById('panel-paste');
+  const pasteArea  = document.getElementById('paste-area');
+  const inputStats = document.getElementById('input-stats');
+
+  let selectedFile = null;
+  let pastedText   = '';
+  let resultText   = '';
+  let resultGz     = null;
+
+  // Set thread default/max based on detected logical cores (cap at 8)
+  (function() {
+    const cores = navigator.hardwareConcurrency || 4;
+    const recommended = Math.max(1, Math.min(Math.floor(cores / 2), 8));
+    const el = document.getElementById('opt-threads');
+    el.value = recommended;
+    el.max = cores;
+    const hint = document.getElementById('opt-threads-hint');
+    if (hint) hint.textContent = `detected ${cores} logical core${cores !== 1 ? 's' : ''}`;
+  })();
+
+  // Load version from version.json generated at build time
+  fetch('version.json')
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.version) document.getElementById('famsa-version').textContent = 'v' + j.version; })
+    .catch(() => {});
+
+  // Restore input after Stop-button reload
+  (async () => {
+    const savedPaste = sessionStorage.getItem('famsa_restore_paste');
+    if (savedPaste) {
+      sessionStorage.removeItem('famsa_restore_paste');
+      pastedText = savedPaste.trim();
+      pasteArea.value = savedPaste;
+      tabPaste.classList.add('active');
+      tabFile.classList.remove('active');
+      panelPaste.classList.remove('hidden');
+      panelFile.classList.add('hidden');
+      showInputStats(pastedText);
+      updateRunBtn();
+      return;
+    }
+    const saved = await idbLoad('file');
+    if (saved) {
+      idbDelete('file');
+      const { meta, buf } = saved;
+      selectedFile = new File([buf], meta.name, { type: meta.type });
+      fileChosen.textContent = `${meta.name}  (${formatSize(meta.size)})`;
+      fileChosen.classList.remove('hidden');
+      tabFile.classList.add('active');
+      tabPaste.classList.remove('active');
+      panelFile.classList.remove('hidden');
+      panelPaste.classList.add('hidden');
+      showInputStats(new TextDecoder().decode(buf), meta.size);
+      updateRunBtn();
+    }
+  })();
+
+  // Tab switching — paste is the default/first tab
+  tabPaste.addEventListener('click', () => {
+    tabPaste.classList.add('active');
+    tabFile.classList.remove('active');
+    panelPaste.classList.remove('hidden');
+    panelFile.classList.add('hidden');
+    updateRunBtn();
+  });
+
+  tabFile.addEventListener('click', () => {
+    tabFile.classList.add('active');
+    tabPaste.classList.remove('active');
+    panelFile.classList.remove('hidden');
+    panelPaste.classList.add('hidden');
+    pastedText = '';
+    updateRunBtn();
+  });
+
+  pasteArea.addEventListener('input', () => {
+    pastedText = pasteArea.value.trim();
+    if (pastedText) showInputStats(pastedText);
+    else inputStats.classList.add('hidden');
+    updateRunBtn();
+  });
+
+  document.getElementById('example-btn').addEventListener('click', async () => {
+    try {
+      const resp = await fetch('data/example.fna');
+      if (!resp.ok) throw new Error(resp.statusText);
+      const text = await resp.text();
+      pasteArea.value = text;
+      pastedText = text.trim();
+      updateRunBtn();
+      if (pastedText) showInputStats(pastedText);
+    } catch (err) {
+      log('err', 'Could not load example: ' + err.message);
+    }
+  });
+
+  function updateRunBtn() {
+    const hasInput = pastedText ? true : !!selectedFile;
+    const loaded = typeof createFAMSA === 'function';
+    const limitErr = pastedText ? checkInputLimits(pastedText) : null;
+    runBtn.disabled = !hasInput || !loaded || !!limitErr;
+  }
+
+  function computeFastaStats(text) {
+    let seqCount = 0, totalSymbols = 0, cur = 0;
+    const lengths = [];
+    for (const line of text.split('\n')) {
+      const t = line.trim();
+      if (t.startsWith('>')) {
+        if (seqCount > 0) lengths.push(cur);
+        seqCount++; cur = 0;
+      } else if (seqCount > 0) {
+        const residues = t.replace(/[-.\s]/g, '').length;
+        cur += residues; totalSymbols += residues;
+      }
+    }
+    if (seqCount > 0) lengths.push(cur);
+    const avg = seqCount > 0 ? Math.round(totalSymbols / seqCount) : 0;
+    return { seqCount, totalSymbols, avg,
+      minL: lengths.length ? Math.min(...lengths) : 0,
+      maxL: lengths.length ? Math.max(...lengths) : 0 };
+  }
+
+  const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
+  const MAX_SEQUENCES  = 100_000;
+
+  // Returns an error string if limits exceeded, null if OK.
+  function checkInputLimits(text, fileSizeBytes) {
+    if (fileSizeBytes !== undefined && fileSizeBytes > MAX_FILE_BYTES)
+      return `File too large: ${formatSize(fileSizeBytes)}. Maximum is 100 MB.`;
+    const s = computeFastaStats(text);
+    if (s.seqCount > MAX_SEQUENCES)
+      return `Too many sequences: ${s.seqCount.toLocaleString()}. Maximum is 100,000.`;
+    return null;
+  }
+
+  function showInputStats(text, fileSizeBytes) {
+    if (!text) { inputStats.classList.add('hidden'); return; }
+    const err = checkInputLimits(text, fileSizeBytes);
+    if (err) {
+      inputStats.textContent = '⚠ ' + err;
+      inputStats.classList.remove('hidden');
+      inputStats.style.color = 'var(--color-err, #c0392b)';
+      return;
+    }
+    inputStats.style.color = '';
+    const s = computeFastaStats(text);
+    if (s.seqCount === 0) { inputStats.classList.add('hidden'); return; }
+    const f = n => n.toLocaleString();
+    inputStats.textContent =
+      `${f(s.seqCount)} sequences · ${f(s.totalSymbols)} symbols · ` +
+      `avg ${f(s.avg)} · min ${f(s.minL)} · max ${f(s.maxL)}`;
+    inputStats.classList.remove('hidden');
+  }
+
+  const RING_C = 2 * Math.PI * 40; // ≈ 251.3
+  const ringMaxPct = [0, 0, 0, 0]; // rings never go backwards
+
+  function setRing(n, pct) {
+    if (pct < ringMaxPct[n]) return;
+    ringMaxPct[n] = pct;
+    const fill = document.getElementById(`ring${n}-fill`);
+    const text = document.getElementById(`ring${n}-text`);
+    if (!fill || !text) return;
+    fill.style.strokeDashoffset = RING_C * (1 - pct / 100);
+    fill.classList.toggle('done', pct >= 100);
+    // Only ring 2 (alignment) shows one decimal above 95%
+    const label = pct >= 100 ? '100%'
+      : (n === 2 && pct > 95) ? pct.toFixed(1) + '%'
+      : Math.round(pct) + '%';
+    text.textContent = label;
+  }
+
+  function resetRings() {
+    ringMaxPct.fill(0);
+    setRing(1, 0); setRing(2, 0); setRing(3, 0);
+    [1,2,3].forEach(n => {
+      const fill = document.getElementById(`ring${n}-fill`);
+      if (fill) fill.classList.remove('done');
+      const t = document.getElementById(`ring${n}-time`);
+      if (t) t.textContent = '';
+    });
+  }
+
+  // Persist/restore helpers using IndexedDB (for files) and sessionStorage (for paste).
+  function idbSave(name, meta, buf) {
+    return new Promise(resolve => {
+      const req = indexedDB.open('famsa', 1);
+      req.onupgradeneeded = e => e.target.result.createObjectStore('restore');
+      req.onsuccess = e => {
+        const db = e.target.result;
+        const tx = db.transaction('restore', 'readwrite');
+        tx.objectStore('restore').put({ meta, buf }, name);
+        tx.oncomplete = resolve;
+        tx.onerror = resolve;
+      };
+      req.onerror = resolve;
+    });
+  }
+  function idbLoad(name) {
+    return new Promise(resolve => {
+      const req = indexedDB.open('famsa', 1);
+      req.onupgradeneeded = e => e.target.result.createObjectStore('restore');
+      req.onsuccess = e => {
+        const db = e.target.result;
+        const tx = db.transaction('restore', 'readonly');
+        const get = tx.objectStore('restore').get(name);
+        get.onsuccess = () => resolve(get.result || null);
+        get.onerror = () => resolve(null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  }
+  function idbDelete(name) {
+    const req = indexedDB.open('famsa', 1);
+    req.onsuccess = e => {
+      const db = e.target.result;
+      try { db.transaction('restore', 'readwrite').objectStore('restore').delete(name); } catch {}
+    };
+  }
+
+  // Stop button — page reload is the only reliable way to terminate
+  // a PROXY_TO_PTHREAD computation without risking SharedArrayBuffer corruption.
+  // Save the input first so it can be restored after reload.
+  stopBtn.addEventListener('click', async () => {
+    if (pastedText) {
+      try { sessionStorage.setItem('famsa_restore_paste', pastedText); } catch {}
+      location.reload();
+    } else if (selectedFile) {
+      const buf = await selectedFile.arrayBuffer();
+      await idbSave('file', { name: selectedFile.name, size: selectedFile.size, type: selectedFile.type }, buf);
+      location.reload();
+    } else {
+      location.reload();
+    }
+  });
+
+  // Clear button — reset all UI state without reloading
+  clearBtn.addEventListener('click', () => {
+    // Input
+    selectedFile = null;
+    pastedText   = '';
+    fileChosen.classList.add('hidden');
+    fileInput.value = '';
+    pasteArea.value = '';
+    inputStats.classList.add('hidden');
+    // Switch back to paste tab (default)
+    tabPaste.classList.add('active');
+    tabFile.classList.remove('active');
+    panelPaste.classList.remove('hidden');
+    panelFile.classList.add('hidden');
+    // Progress
+    progress.classList.add('hidden');
+    resetRings();
+    // Log
+    logEl.innerHTML = '';
+    // Result
+    resultCard.classList.add('hidden');
+    resultText = '';
+    resultGz   = null;
+    updateRunBtn();
+  });
+
+  function log(type, msg) {
+    const span = document.createElement('span');
+    span.className = type;
+    span.textContent = msg + '\n';
+    logEl.appendChild(span);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // File selection
+  fileInput.addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (f) setFile(f);
+  });
+
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+
+  function setFile(f) {
+    fileChosen.textContent = `${f.name}  (${formatSize(f.size)})`;
+    fileChosen.classList.remove('hidden');
+    // Size check before reading content
+    if (f.size > MAX_FILE_BYTES) {
+      selectedFile = null;
+      showInputStats('>', f.size); // triggers the size-limit error path
+      updateRunBtn();
+      return;
+    }
+    selectedFile = f;
+    updateRunBtn();
+    log('info', `File selected: ${f.name} (${formatSize(f.size)})`);
+    const reader = new FileReader();
+    reader.onload = e => showInputStats(e.target.result, f.size);
+    reader.readAsText(f);
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  // Run alignment
+  runBtn.addEventListener('click', async () => {
+    if (!selectedFile && !pastedText) return;
+    if ((navigator.hardwareConcurrency || 2) < 2) {
+      log('err', 'FAMSA requires at least 2 logical CPU cores. This device reports only 1.');
+      return;
+    }
+
+    runBtn.disabled = true;
+    stopBtn.classList.remove('hidden');
+    clearBtn.disabled = true;
+    resultCard.classList.add('hidden');
+    progress.classList.remove('hidden');
+    logEl.innerHTML = '';
+    resetRings();
+    document.getElementById('log-details').open = true;
+
+    let aborted   = false;
+    let lastErrMs = 0;
+    let runError  = false;
+    const stageT0   = [0, 0, 0, 0]; // perf timestamp when stage first > 0%
+    const stageDone = [false, false, false, false];
+
+    runLogger = (type, text) => {
+      if (text.includes('\x01P')) {
+        const m = text.match(/\x01P(\d+)\s+([\d.]+)/);
+        if (m) {
+          // C++'s Stage enum (Tree/Alignment/Refinement) is 0-indexed, but the UI
+          // rings are 1-indexed (ring1=Guide tree, ring2=Alignment, ring3=Refinement) —
+          // convert once here so every lookup below targets the right ring.
+          const stage = parseInt(m[1]) + 1;
+          const pct   = parseFloat(m[2]);
+          if (!stageT0[stage] && pct > 0) stageT0[stage] = performance.now();
+          setRing(stage, pct);
+          if (stageT0[stage]) {
+            const el = document.getElementById(`ring${stage}-time`);
+            if (el) el.textContent = ((performance.now() - stageT0[stage]) / 1000).toFixed(1) + ' s';
+          }
+          return;
+        }
+      }
+      log(type, text);
+      lastErrMs = Date.now();
+      if (text.includes('Aborted(')) aborted = true;
+    };
+
+    try {
+      famsaModule = null; // release old instance (GC will clean up its workers)
+
+      log('info', 'Initializing FAMSA…');
+      famsaModule = await createFAMSA({
+        print:    function(text) { if (runLogger) runLogger('info', text); },
+        printErr: function(text) {
+          if (!runLogger) return;
+          if (text.includes('warning') || text.includes('Warning'))
+            runLogger('warn', text);
+          else
+            runLogger('err', text);
+        },
+        noInitialRun: true,
+      });
+
+      let data;
+      if (pastedText) {
+        data = new TextEncoder().encode(pastedText);
+      } else {
+        data = new Uint8Array(await readFileAsArrayBuffer(selectedFile));
+      }
+
+      const INPUT  = '/input.fasta';
+      const OUTPUT = '/output.fasta.gz';
+
+      famsaModule.FS.writeFile(INPUT, data);
+      try { famsaModule.FS.unlink(OUTPUT); } catch {}
+
+      const threadsEl  = document.getElementById('opt-threads');
+      const threadsVal = parseInt(threadsEl.value);
+      const cores      = navigator.hardwareConcurrency || 4;
+      // FAMSA uses 2*N+1 pthreads (N atp workers + N alignment workers + 1 proxy).
+      // PTHREAD_POOL_SIZE = 2*cores+1, so max safe N = cores-1.
+      const safeCap = Math.max(1, cores - 1);
+      const threads = String(Math.min(safeCap, Math.max(1, threadsVal)));
+      const gt      = document.getElementById('opt-gt').value;
+      const medoid  = document.getElementById('opt-medoidtree').value;
+      const refine  = document.getElementById('opt-refine').value;
+
+      const args = ['-t', threads];
+      if (gt)      args.push(...gt.split(' ').filter(Boolean));
+      if (medoid)  args.push('-medoidtree');
+      args.push('-gz');
+      if (refine)  args.push(...refine.split(' '));
+      args.push(INPUT, OUTPUT);
+
+      log('info', `Running: famsa ${args.join(' ')}`);
+
+      const t0 = performance.now();
+
+      // Completion detection:
+      // Wait until the output file has been stable (same size) for 3 consecutive
+      // 100 ms ticks AND stderr has been silent for 400 ms.
+      // The silence guard ensures -vv statistics finish printing before we
+      // consider the run done.
+      famsaModule.callMain(args);
+
+      const exitCode = await new Promise((resolve, reject) => {
+        const deadline = Date.now() + 600_000;
+        let lastSize = -1, stableCount = 0;
+
+        const id = setInterval(() => {
+          if (Date.now() > deadline) { clearInterval(id); reject(new Error('Timeout')); return; }
+          if (aborted) { clearInterval(id); resolve(-1); return; }
+
+          // Condition 1: output file size stable for 300 ms
+          try {
+            const { size } = famsaModule.FS.stat(OUTPUT);
+            if (size > 0 && size === lastSize) ++stableCount;
+            else { lastSize = size; stableCount = 0; }
+          } catch { stableCount = 0; }
+
+          if (stableCount < 3) return;
+
+          // Condition 2: stderr silent for 400 ms
+          // lastErrMs === 0 means no stderr yet → treat as already silent.
+          const silentMs = lastErrMs === 0 ? 401 : Date.now() - lastErrMs;
+          if (silentMs > 400) { clearInterval(id); resolve(0); }
+        }, 100);
+      });
+
+      const dt = ((performance.now() - t0) / 1000).toFixed(2);
+
+      if (exitCode !== 0) {
+        log('err', 'FAMSA failed — see log above');
+        runError = true;
+        return;
+      }
+
+      const outBytes = famsaModule.FS.readFile(OUTPUT).slice(); // slice() copies off SharedArrayBuffer
+      try { famsaModule.FS.unlink(INPUT);  } catch {}
+      try { famsaModule.FS.unlink(OUTPUT); } catch {}
+
+      // Save compressed bytes first — download will work even if display fails below
+      resultGz = outBytes;
+
+      const outData = new TextDecoder().decode(gunzipMulti(outBytes));
+      resultText = outData;
+
+      // Snap any rings that had progress but didn't reach 100% (e.g. guide tree stops at 93%)
+      [1, 2, 3].forEach(s => { if (stageT0[s] > 0) setRing(s, 100); });
+
+      log('ok', `Done in ${dt}s`);
+      showResult(outData);
+
+      // Count this as a completed analysis (separate from page-view stats).
+      // no_session: true — otherwise GoatCounter dedupes repeat hits of the same
+      // path within one visitor session, and running >1 analysis in a session
+      // would only ever count as one.
+      if (window.goatcounter && window.goatcounter.count) {
+        window.goatcounter.count({ path: 'analysis-run', title: 'FAMSA analysis run', event: true, no_session: true });
+      }
+
+    } catch (err) {
+      runError = true;
+      const msg = err.message || String(err);
+      const isOOM = msg.includes('OOM') || msg.includes('out of memory') ||
+                    msg.includes('Cannot enlarge') || msg.includes('Array buffer allocation failed') ||
+                    aborted;
+      if (isOOM) {
+        if (resultGz) {
+          // FAMSA finished OK but display ran out of memory — offer download anyway
+          resultCard.classList.remove('hidden');
+          downloadBtn.style.display = '';
+          log('warn', 'Alignment computed — but too large to display in browser. Use the Download button to get the result.');
+        } else {
+          log('err', 'Out of memory — the dataset is too large for available RAM (WASM limit: 4 GB). Try fewer or shorter sequences.');
+        }
+      } else {
+        log('err', 'Error: ' + msg);
+      }
+    } finally {
+      // Clear the logger BEFORE re-enabling the button so any late C++ messages
+      // from this run are discarded rather than appearing in the next run's log.
+      runLogger = null;
+      progress.classList.add('hidden');
+      stopBtn.classList.add('hidden');
+      clearBtn.disabled = false;
+      if (!runError) document.getElementById('log-details').open = false;
+      updateRunBtn();
+    }
+  });
+
+  function readFileAsArrayBuffer(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload  = e => resolve(e.target.result);
+      reader.onerror = reject;
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  // ── Canvas Alignment Viewer ─────────────────────────────────────────────────
+
+  // Decompress multi-member gzip (libdeflate writes one member per pack of sequences).
+  // Splits on the gzip magic+CM bytes 1f 8b 08 between members.
+  function gunzipMulti(data) {
+    const parts = [];
+    let pos = 0;
+    while (pos < data.length) {
+      if (data[pos] !== 0x1f || data[pos + 1] !== 0x8b) break;
+      let end = data.length;
+      for (let i = pos + 18; i < data.length - 2; i++) {
+        if (data[i] === 0x1f && data[i + 1] === 0x8b && data[i + 2] === 0x08) {
+          end = i; break;
+        }
+      }
+      parts.push(fflate.gunzipSync(data.subarray(pos, end)));
+      pos = end;
+    }
+    if (parts.length === 1) return parts[0];
+    const total = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  }
+
+  const AA_BG = {
+    A:'#6694ec',V:'#6694ec',I:'#6694ec',L:'#6694ec',M:'#6694ec',F:'#6694ec',W:'#6694ec',
+    D:'#d044aa',E:'#d044aa',
+    R:'#e05050',K:'#e05050',
+    S:'#44bb66',T:'#44bb66',N:'#44bb66',Q:'#44bb66',
+    Y:'#44b8b0',H:'#44b8b0',
+    C:'#e0e040',P:'#e0e040',
+    G:'#e09040',
+  };
+  const DNA_BG = {
+    A:'#66bb66',T:'#e05555',U:'#e05555',G:'#ddc040',C:'#5588e0',
+  };
+
+  // ClustalW conservation groups for amino acids
+  const STRONG_GROUPS = ['STA','NEQK','NHQK','NDEQ','QHRK','MILV','MILF','HY','FYW'].map(s => new Set(s));
+  const WEAK_GROUPS   = ['CSA','ATV','SAG','STNK','STPA','SGND','SNDEQK','NDEQHK','NEQHRK','FVLIM','HFY'].map(s => new Set(s));
+
+  const BLOSUM62 = (() => {
+    const keys = 'ARNDCQEGHILKMFPSTWYV';
+    const data = [
+      [ 4,-1,-2,-2, 0,-1,-1, 0,-2,-1,-1,-1,-1,-2,-1, 1, 0,-3,-2, 0],
+      [-1, 5, 0,-2,-3, 1, 0,-2, 0,-3,-2, 2,-1,-3,-2,-1,-1,-3,-2,-3],
+      [-2, 0, 6, 1,-3, 0, 0, 0, 1,-3,-3, 0,-2,-3,-2, 1, 0,-4,-2,-3],
+      [-2,-2, 1, 6,-3, 0, 2,-1,-1,-3,-4,-1,-3,-3,-1, 0,-1,-4,-3,-3],
+      [ 0,-3,-3,-3, 9,-3,-4,-3,-3,-1,-1,-3,-1,-2,-3,-1,-1,-2,-2,-1],
+      [-1, 1, 0, 0,-3, 5, 2,-2, 0,-3,-2, 1, 0,-3,-1, 0,-1,-2,-1,-2],
+      [-1, 0, 0, 2,-4, 2, 5,-2, 0,-3,-3, 1,-2,-3,-1, 0,-1,-3,-2,-2],
+      [ 0,-2, 0,-1,-3,-2,-2, 6,-2,-4,-4,-2,-3,-3,-2, 0,-2,-2,-3,-3],
+      [-2, 0, 1,-1,-3, 0, 0,-2, 8,-3,-3,-1,-2,-1,-2,-1,-2,-2, 2,-3],
+      [-1,-3,-3,-3,-1,-3,-3,-4,-3, 4, 2,-3, 1, 0,-3,-2,-1,-3,-1, 3],
+      [-1,-2,-3,-4,-1,-2,-3,-4,-3, 2, 4,-2, 2, 0,-3,-2,-1,-2,-1, 1],
+      [-1, 2, 0,-1,-3, 1, 1,-2,-1,-3,-2, 5,-1,-3,-1, 0,-1,-3,-2,-2],
+      [-1,-1,-2,-3,-1, 0,-2,-3,-2, 1, 2,-1, 5, 0,-2,-1,-1,-1,-1, 1],
+      [-2,-3,-3,-3,-2,-3,-3,-3,-1, 0, 0,-3, 0, 6,-4,-2,-2, 1, 3,-1],
+      [-1,-2,-2,-1,-3,-1,-1,-2,-2,-3,-3,-1,-2,-4, 7,-1,-1,-4,-3,-2],
+      [ 1,-1, 1, 0,-1, 0, 0, 0,-1,-2,-2, 0,-1,-2,-1, 4, 1,-3,-2,-2],
+      [ 0,-1, 0,-1,-1,-1,-1,-2,-2,-1,-1,-1,-1,-2,-1, 1, 5,-2,-2, 0],
+      [-3,-3,-4,-4,-2,-2,-3,-2,-2,-3,-2,-3,-1, 1,-4,-3,-2,11, 2,-3],
+      [-2,-2,-2,-3,-2,-1,-2,-3, 2,-1,-1,-2,-1, 3,-3,-2,-2, 2, 7,-1],
+      [ 0,-3,-3,-3,-1,-2,-2,-3,-3, 3, 1,-2, 1,-1,-2,-2, 0,-3,-1, 4],
+    ];
+    const m = {};
+    for (let i = 0; i < 20; i++) {
+      m[keys[i]] = {};
+      for (let j = 0; j < 20; j++) m[keys[i]][keys[j]] = data[i][j];
+    }
+    return m;
+  })();
+
+  class AlignmentViewer {
+    constructor(scroll, spacer, canvas, tip, tipText, seqs) {
+      this.scroll    = scroll;
+      this.spacer    = spacer;
+      this.canvas    = canvas;
+      this.ctx       = canvas.getContext('2d');
+      this.tip       = tip;
+      this.tipText   = tipText;
+      this.seqs      = seqs;
+      this.N         = seqs.length;
+      this.L         = seqs[0]?.seq.length || 0;
+      this.CW        = 10;
+      this.CH        = 16;
+      this.hovVi     = -1;   // hovered visible-column index
+      this.pinned    = false;
+      this.filterPct = 100;  // hide cols with >= this% gaps (100 = show all)
+
+      const sample = seqs.slice(0, 10).map(s => s.seq.slice(0, 200)).join('');
+      this.isAA  = /[EQRKHYWeqrkhyw]/.test(sample);
+      this.bgMap = this.isAA ? AA_BG : DNA_BG;
+
+      const tmp = canvas.getContext('2d');
+      tmp.font = '11px Menlo, Consolas, monospace';
+      const maxLen = Math.min(Math.max(...seqs.map(s => s.name.length)), 30);
+      this.NAME_W  = Math.ceil(tmp.measureText('M'.repeat(maxLen)).width) + 20;
+      this.charOff = Math.max(0, Math.floor((this.CW - tmp.measureText('M').width) / 2));
+
+      this._precompute();
+      this._buildVisibleCols();
+      this.resize();
+      this.draw(0, 0);
+      this._bind();
+    }
+
+    _precompute() {
+      const { N, L, seqs, isAA } = this;
+      this.gapFrac      = new Float32Array(L);
+      this.conservation = new Uint8Array(L); // 0=' ' 1='.' 2=':' 3='*'
+      for (let c = 0; c < L; c++) {
+        let gaps = 0;
+        const counts = {};
+        for (let r = 0; r < N; r++) {
+          const ch = (seqs[r].seq[c] || '-').toUpperCase();
+          if (ch === '-' || ch === '.') gaps++;
+          else counts[ch] = (counts[ch] || 0) + 1;
+        }
+        this.gapFrac[c] = gaps / N;
+        // Any gap → no conservation marker (ClustalW rule)
+        if (gaps > 0) continue;
+        const chars = Object.keys(counts);
+        if (chars.length === 0) continue;
+        if (chars.length === 1) { this.conservation[c] = 3; continue; } // *
+        if (!isAA) continue;
+        let mark = 0;
+        for (const g of STRONG_GROUPS) { if (chars.every(ch => g.has(ch))) { mark = 2; break; } }
+        if (mark === 0) { for (const g of WEAK_GROUPS) { if (chars.every(ch => g.has(ch))) { mark = 1; break; } } }
+        this.conservation[c] = mark;
+      }
+    }
+
+    _buildVisibleCols() {
+      this.visibleCols = [];
+      for (let c = 0; c < this.L; c++) {
+        if (this.gapFrac[c] * 100 < this.filterPct) this.visibleCols.push(c);
+      }
+    }
+
+    setFilter(pct) {
+      this.filterPct = pct;
+      this.pinned = false;
+      this.tip.classList.add('hidden');
+      this._buildVisibleCols();
+      this._updateSpacer();
+      // rAF defers draw until after the browser clamps scrollLeft to the new
+      // (possibly narrower) content width, preventing a double-draw flicker.
+      requestAnimationFrame(() => {
+        this.draw(this.scroll.scrollLeft, this.scroll.scrollTop);
+      });
+    }
+
+    _updateSpacer() {
+      const HEADER_H = 32; // ruler 14 + conservation row 18
+      this.spacer.style.width  = (this.NAME_W + this.visibleCols.length * this.CW) + 'px';
+      // Extra HEADER_H at top so sequences start below the fixed header overlay
+      this.spacer.style.height = (HEADER_H + this.N * this.CH) + 'px';
+    }
+
+    resize() {
+      const w = this.scroll.clientWidth  || 800;
+      const h = this.scroll.clientHeight || 460;
+      this.canvas.width  = w;
+      this.canvas.height = h;
+      this.canvas.style.width  = w + 'px';
+      this.canvas.style.height = h + 'px';
+      this._updateSpacer();
+    }
+
+    _bind() {
+      const ac = this._ac = new AbortController();
+      const sig = { signal: ac.signal };
+
+      this.scroll.addEventListener('scroll', () =>
+        this.draw(this.scroll.scrollLeft, this.scroll.scrollTop), sig);
+
+      this._ro = new ResizeObserver(() => {
+        this.resize();
+        this.draw(this.scroll.scrollLeft, this.scroll.scrollTop);
+      });
+      this._ro.observe(this.scroll);
+
+      this.scroll.addEventListener('mousemove', e => this._move(e), sig);
+      this.scroll.addEventListener('mouseleave', () => {
+        if (!this.pinned) this.tip.classList.add('hidden');
+        if (this.hovVi !== -1) {
+          this.hovVi = -1;
+          this.draw(this.scroll.scrollLeft, this.scroll.scrollTop);
+        }
+      }, sig);
+      this.scroll.addEventListener('click', e => this._click(e), sig);
+
+      // Click outside both the tooltip and the alignment area closes it
+      document.addEventListener('click', e => {
+        if (this.pinned && !this.tip.contains(e.target) && !this.scroll.contains(e.target)) {
+          this.pinned = false;
+          this.tip.classList.add('hidden');
+        }
+      }, sig);
+
+      window.addEventListener('scroll', () => {
+        if (this.pinned) { this.pinned = false; this.tip.classList.add('hidden'); }
+      }, { passive: true, signal: ac.signal });
+    }
+
+    destroy() {
+      this._ac?.abort();
+      this._ro?.disconnect();
+    }
+
+    _viFromEvent(e) {
+      const HEADER_H = 32;
+      const r = this.scroll.getBoundingClientRect();
+      const ax = this.scroll.scrollLeft + (e.clientX - r.left);
+      const ay = this.scroll.scrollTop  + (e.clientY - r.top);
+      return {
+        vi:  Math.floor((ax - this.NAME_W) / this.CW),
+        row: Math.floor((ay - HEADER_H) / this.CH),
+      };
+    }
+
+    _move(e) {
+      const { vi } = this._viFromEvent(e);
+      const newVi = (vi >= 0 && vi < this.visibleCols.length) ? vi : -1;
+      if (newVi !== this.hovVi) {
+        this.hovVi = newVi;
+        this.draw(this.scroll.scrollLeft, this.scroll.scrollTop);
+      }
+    }
+
+    _click(e) {
+      const { vi } = this._viFromEvent(e);
+      if (vi < 0 || vi >= this.visibleCols.length) {
+        this.pinned = false;
+        this.tip.classList.add('hidden');
+        return;
+      }
+      const col    = this.visibleCols[vi];
+      const s      = this._colStats(col);
+      const nonGap = this.N - s.gaps;
+      const consLabel = ['', '.', ':', '*'][this.conservation[col]];
+      const lines = [
+        `Column ${col + 1} / ${this.L}  ${consLabel}`,
+        `Gaps:             ${s.gaps} of ${this.N} (${s.gapPct}%)`,
+        `Entropy (all):    ${s.H_all} bits`,
+        `Entropy (no gap): ${s.H_nogap} bits`,
+        s.blosum62 !== null ? `BLOSUM62 (avg):   ${s.blosum62.toFixed(2)}` : '',
+        '',
+      ].filter((l, i, a) => !(l === '' && a[i-1] === ''));
+      s.sorted.slice(0, 8).forEach(([ch, n]) => {
+        const p = nonGap > 0 ? (100 * n / nonGap).toFixed(1) : '0.0';
+        lines.push(`  ${ch}  ${String(n).padStart(4)}  (${p}%)`);
+      });
+      this.tipText.textContent = lines.join('\n');
+      this._positionTip(e);
+      this.tip.classList.remove('hidden');
+      this.pinned = true;
+    }
+
+    _positionTip(e) {
+      const TW = 280, TH = 190, M = 14;
+      let x = e.clientX + M;
+      let y = e.clientY - 10;
+      if (x + TW > window.innerWidth)  x = e.clientX - TW - M;
+      if (y + TH > window.innerHeight) y = window.innerHeight - TH - 10;
+      this.tip.style.left = x + 'px';
+      this.tip.style.top  = y + 'px';
+    }
+
+    _colStats(col) {
+      const counts = {};
+      let gaps = 0;
+      for (const { seq } of this.seqs) {
+        const ch = (seq[col] || '-').toUpperCase();
+        if (ch === '-' || ch === '.') { gaps++; continue; }
+        counts[ch] = (counts[ch] || 0) + 1;
+      }
+      const nonGap = this.N - gaps;
+      const H_nogap = nonGap > 0
+        ? -Object.values(counts).reduce((s, n) => { const p = n / nonGap; return s + p * Math.log2(p); }, 0) : 0;
+      const allVals = Object.values(counts).concat(gaps > 0 ? [gaps] : []);
+      const H_all = -allVals.reduce((s, n) => { const p = n / this.N; return s + p * Math.log2(p); }, 0);
+      let blosum62 = null;
+      if (this.isAA && nonGap > 1) {
+        const keys = Object.keys(counts);
+        let S = 0, D = 0;
+        for (const a1 of keys) {
+          const row = BLOSUM62[a1];
+          if (!row) continue;
+          const h1 = counts[a1];
+          for (const a2 of keys) { S += h1 * counts[a2] * (row[a2] ?? 0); }
+          D += h1 * (row[a1] ?? 0);
+        }
+        blosum62 = (S - D) / 2 / (nonGap * (nonGap - 1) / 2);
+      }
+      return {
+        gaps,
+        gapPct:  (100 * gaps / this.N).toFixed(1),
+        H_all:   H_all.toFixed(2),
+        H_nogap: H_nogap.toFixed(2),
+        blosum62,
+        sorted:  Object.entries(counts).sort((a, b) => b[1] - a[1]),
+      };
+    }
+
+    draw(sx, sy) {
+      const ctx = this.ctx;
+      const { CW, CH, NAME_W, N, charOff, visibleCols, conservation } = this;
+      const VL = visibleCols.length;
+      const W  = this.canvas.width, H = this.canvas.height;
+      const rulerH = 14, consH = 18, HEADER_H = rulerH + consH; // 32
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.font = '11px Menlo, Consolas, monospace';
+      ctx.textBaseline = 'middle';
+
+      // Sequences are offset by HEADER_H so they start below the fixed header.
+      // Row r sits at canvas-y = HEADER_H + r*CH - sy.
+      const r0  = Math.max(0,  Math.floor(Math.max(0, sy - HEADER_H) / CH));
+      const r1  = Math.min(N,  Math.ceil((sy + H - HEADER_H) / CH));
+      const vi0 = Math.max(0,  Math.floor((sx - NAME_W) / CW));
+      const vi1 = Math.min(VL, Math.ceil((sx + W - NAME_W) / CW) + 1);
+
+      // Hovered column highlight (full canvas height, behind everything)
+      if (this.hovVi >= vi0 && this.hovVi < vi1) {
+        ctx.fillStyle = 'rgba(74,125,232,0.13)';
+        ctx.fillRect(NAME_W + this.hovVi * CW - sx, 0, CW, H);
+      }
+
+      // Residue cells
+      for (let r = r0; r < r1; r++) {
+        const seq = this.seqs[r].seq;
+        const y   = HEADER_H + r * CH - sy;
+        if (r % 2 === 1) { ctx.fillStyle = 'rgba(0,0,0,0.028)'; ctx.fillRect(NAME_W, y, W, CH); }
+        for (let vi = vi0; vi < vi1; vi++) {
+          const c  = visibleCols[vi];
+          const ch = seq[c]; if (!ch) continue;
+          const x  = NAME_W + vi * CW - sx;
+          const bg = this.bgMap[ch.toUpperCase()];
+          if (bg && ch !== '-' && ch !== '.') { ctx.fillStyle = bg; ctx.fillRect(x, y, CW, CH); }
+          ctx.fillStyle = '#111';
+          ctx.fillText(ch, x + charOff, y + CH / 2);
+        }
+      }
+
+      // Name column overlay (left panel, always on top)
+      ctx.fillStyle = '#f5f5f0';
+      ctx.fillRect(0, 0, NAME_W, H);
+      for (let r = r0; r < r1; r++) {
+        const y = HEADER_H + r * CH - sy;
+        if (r % 2 === 1) { ctx.fillStyle = 'rgba(0,0,0,0.028)'; ctx.fillRect(0, y, NAME_W, CH); }
+        const name = this.seqs[r].name;
+        ctx.fillStyle = '#0070c8';
+        ctx.fillText(name.length > 28 ? name.slice(0, 27) + '…' : name, 6, y + CH / 2);
+      }
+
+      // Vertical separator
+      ctx.strokeStyle = '#d0d0cc'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(NAME_W - 0.5, 0); ctx.lineTo(NAME_W - 0.5, H); ctx.stroke();
+
+      // Column ruler (top header row)
+      ctx.fillStyle = 'rgba(245,245,240,0.97)';
+      ctx.fillRect(NAME_W, 0, W, rulerH);
+      ctx.fillStyle = '#999'; ctx.font = '9px Menlo, Consolas, monospace';
+      for (let vi = Math.ceil(vi0 / 10) * 10; vi < vi1; vi += 10)
+        ctx.fillText(String(vi + 1), NAME_W + vi * CW - sx + 1, rulerH / 2);
+
+      // Conservation row — drawn as canvas shapes for visibility
+      ctx.fillStyle = 'rgba(248,248,245,0.97)';
+      ctx.fillRect(NAME_W, rulerH, W, consH);
+      const consY = rulerH + consH / 2;
+      for (let vi = vi0; vi < vi1; vi++) {
+        const m = conservation[visibleCols[vi]];
+        if (m === 0) continue;
+        const cx = NAME_W + vi * CW - sx + CW / 2;
+        if (m === 3) {
+          // * : filled 5-point star
+          ctx.fillStyle = '#0bbf90';
+          ctx.beginPath();
+          const R5o = 6, R5i = 2.5, pts = 5;
+          for (let a = 0; a < pts * 2; a++) {
+            const r = a % 2 === 0 ? R5o : R5i;
+            const angle = (a * Math.PI / pts) - Math.PI / 2;
+            const px = cx + r * Math.cos(angle), py = consY + r * Math.sin(angle);
+            a === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill();
+        } else if (m === 2) {
+          // : : two filled circles
+          ctx.fillStyle = '#d08800';
+          ctx.beginPath(); ctx.arc(cx, consY - 3.5, 2.2, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(cx, consY + 3.5, 2.2, 0, Math.PI * 2); ctx.fill();
+        } else {
+          // . : one filled circle (smaller, lower)
+          ctx.fillStyle = '#aaa';
+          ctx.beginPath(); ctx.arc(cx, consY + 3, 2.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Header bottom border
+      ctx.strokeStyle = '#c8c8c4'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(NAME_W, HEADER_H); ctx.lineTo(W, HEADER_H); ctx.stroke();
+
+      // Also cover the name column header area
+      ctx.fillStyle = '#f5f5f0';
+      ctx.fillRect(0, 0, NAME_W, HEADER_H);
+
+      ctx.font = '11px Menlo, Consolas, monospace';
+    }
+  }
+
+  // ────────────────────────────────────────────────────────────────────────────
+
+  let viewer = null;
+
+  function parseFasta(text) {
+    const seqs = [];
+    let cur = null;
+    for (const line of text.split('\n')) {
+      if (line.startsWith('>')) {
+        cur = { name: line.slice(1).trim().split(/\s+/)[0] || 'seq', seq: '' };
+        seqs.push(cur);
+      } else if (cur) {
+        cur.seq += line.trim();
+      }
+    }
+    return seqs;
+  }
+
+  function showResult(text) {
+    const seqs = parseFasta(text);
+    if (!seqs.length) return;
+
+    const seqCount = seqs.length;
+    const alnLen   = seqs[0].seq.length;
+    const f = n => n.toLocaleString();
+    resultStats.textContent = `${f(seqCount)} sequences · ${f(alnLen)} alignment columns`;
+
+    const scroll   = document.getElementById('aln-scroll');
+    const spacer   = document.getElementById('aln-spacer');
+    const canvas   = document.getElementById('aln-canvas');
+    const tip      = document.getElementById('aln-tip');
+    const tipText  = document.getElementById('aln-tip-text');
+
+    // Destroy old viewer to remove stale event listeners (prevents canvas flicker)
+    if (viewer) { viewer.destroy(); viewer = null; }
+
+    // Reset wide mode
+    setWideMode(false);
+
+    // Reset gap filter to "show all"
+    document.getElementById('gap-filter').value     = 100;
+    document.getElementById('gap-filter-num').value = 100;
+    document.getElementById('gap-filter-info').textContent = '';
+
+    viewer = new AlignmentViewer(scroll, spacer, canvas, tip, tipText, seqs);
+
+    resultCard.classList.remove('hidden');
+    resultCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Wide mode toggle — breaks result card out of the 820 px container
+  const alnWideBtn = document.getElementById('aln-wide-btn');
+  function setWideMode(on) {
+    resultCard.classList.toggle('wide-mode', on);
+    alnWideBtn.textContent = on ? '⟺' : '⟷';
+    alnWideBtn.title = on ? 'Restore narrow view' : 'Expand to full window width';
+    setTimeout(() => { if (viewer) { viewer.resize(); viewer.draw(viewer.scroll.scrollLeft, viewer.scroll.scrollTop); } }, 30);
+  }
+  alnWideBtn.addEventListener('click', () => setWideMode(!resultCard.classList.contains('wide-mode')));
+
+  // Fullscreen toggle
+  const alnViewer    = document.getElementById('aln-viewer');
+  const alnExpandBtn = document.getElementById('aln-expand-btn');
+
+  function setFullscreen(on) {
+    alnViewer.classList.toggle('fullscreen', on);
+    alnExpandBtn.textContent = on ? '⤡' : '⤢';
+    alnExpandBtn.title = on ? 'Exit fullscreen' : 'Expand to full window';
+    // Let CSS transition settle, then resize canvas
+    setTimeout(() => { if (viewer) { viewer.resize(); viewer.draw(viewer.scroll.scrollLeft, viewer.scroll.scrollTop); } }, 30);
+  }
+
+  alnExpandBtn.addEventListener('click', () => setFullscreen(!alnViewer.classList.contains('fullscreen')));
+
+  // ESC: close tooltip first; only exit fullscreen when no tooltip is open
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (viewer && viewer.pinned) {
+      viewer.pinned = false;
+      document.getElementById('aln-tip').classList.add('hidden');
+    } else if (alnViewer.classList.contains('fullscreen')) {
+      setFullscreen(false);
+    }
+  });
+
+  // Gap filter slider + number input (synced)
+  const gapFilterSlider = document.getElementById('gap-filter');
+  const gapFilterNum    = document.getElementById('gap-filter-num');
+  function applyGapFilter(val) {
+    const pct = Math.max(0, Math.min(100, parseInt(val) || 0));
+    gapFilterSlider.value = pct;
+    gapFilterNum.value    = pct;
+    if (viewer) {
+      viewer.setFilter(pct);
+      const info = document.getElementById('gap-filter-info');
+      if (info) {
+        const shown = viewer.visibleCols.length;
+        const total = viewer.L;
+        info.textContent = pct < 100
+          ? `${shown.toLocaleString()} / ${total.toLocaleString()} columns shown`
+          : '';
+      }
+    }
+  }
+  gapFilterSlider.addEventListener('input', () => applyGapFilter(gapFilterSlider.value));
+  gapFilterNum.addEventListener('change',   () => applyGapFilter(gapFilterNum.value));
+
+  // Download
+  downloadBtn.addEventListener('click', () => {
+    const data = resultGz ?? new TextEncoder().encode(resultText);
+    const type = resultGz ? 'application/gzip' : 'text/plain';
+    const name = resultGz ? 'alignment.fasta.gz' : 'alignment.fasta';
+    const blob = new Blob([data], { type });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  // famsa.js has been parsed and createFAMSA() factory is available
+  log('ok', 'FAMSA loaded and ready.');
+  updateRunBtn();
+</script>
+
+<!-- GoatCounter — privacy-friendly analytics (no cookies). Auto page-view
+     tracking on load; a custom 'analysis-run' event is fired on each
+     successful alignment (see the runBtn click handler above). -->
+<script data-goatcounter="https://refresh-bio-famsa.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

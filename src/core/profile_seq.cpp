@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #include "../core/profile.h"
@@ -27,8 +26,6 @@ void CProfile::AlignSeqSeq(CProfile* profile1, CProfile* profile2)
 	size_t prof2_width = profile2->width;
 
 	// These profiles contain single sequences so there are no gaps here
-//	vector<symbol_t>& seq1 = const_cast<vector<symbol_t>&>(profile1->data[0]->symbols);
-//	vector<symbol_t>& seq2 = const_cast<vector<symbol_t>&>(profile2->data[0]->symbols);
 	symbol_t* seq1 = const_cast<symbol_t*>(profile1->data[0]->symbols);
 	symbol_t* seq2 = const_cast<symbol_t*>(profile2->data[0]->symbols);
 
@@ -167,12 +164,9 @@ void CProfile::AlignSeqProf(CProfile* profile1, CProfile* profile2, vector<int>*
 	size_t prof1_width = profile1->width;
 	size_t prof2_width = profile2->width;
 
-	//size_t prof1_card = profile1->data.size();
-	//size_t prof1_card = 1;
 	size_t prof2_card = profile2->data.size();
 
 	// The profile1 contains a single sequence so there are no gaps here
-//	vector<symbol_t>& seq1 = const_cast<vector<symbol_t>&>(profile1->data[0]->symbols);
 	symbol_t* seq1 = const_cast<symbol_t*>(profile1->data[0]->symbols);
 
 	score_t gap_open = params->gap_open;
@@ -186,7 +180,6 @@ void CProfile::AlignSeqProf(CProfile* profile1, CProfile* profile2, vector<int>*
 	dp_row_t curr_row(prof2_width + 1);
 	dp_row_t prev_row(prof2_width + 1);
 
-	//CProfileValues<score_t, NO_SYMBOLS>& scores1 = const_cast<CProfileValues<score_t, NO_SYMBOLS>&>(profile1->scores);
 	CProfileValues<score_t, NO_SYMBOLS>& scores2 = const_cast<CProfileValues<score_t, NO_SYMBOLS>&>(profile2->scores);
 
 	bool is_guided = column_mapping1 != nullptr && column_mapping2 != nullptr;
@@ -222,27 +215,20 @@ void CProfile::AlignSeqProf(CProfile* profile1, CProfile* profile2, vector<int>*
 	if (prof2_width >= 1)
 	{
 		prev_row[1].D = -infty;
-
-		//prev_row[1].H = prev_row[0].D + prof2_gaps[1].term_open * prof1_card;
 		prev_row[1].H = prev_row[0].D + prof2_gaps[1].term_open;
-
 		prev_row[1].V = -infty;
 		matrix.set_dir_all(0, 1, direction_t::H);
 	}
 
-
 	for (size_t j = 2; j <= prof2_width; ++j)
 	{
 		prev_row[j].D = -infty;
-
 		prev_row[j].H = prev_row[j - 1].H + prof2_gaps[j].term_ext;
-
 		prev_row[j].V = -infty;
 		matrix.set_dir_all(0, j, direction_t::H);
 	}
 	prev_row[prof2_width].H = -infty;
 
-	// Precomputing korekcji gapów w profile2
 	vector<score_t> n_gaps_prof2_to_change(prof2_width + 1);
 	vector<score_t> n_gaps_prof2_term_to_change(prof2_width + 1);
 	vector<score_t> gaps_prof2_change(prof2_width + 1);
@@ -326,13 +312,12 @@ void CProfile::AlignSeqProf(CProfile* profile1, CProfile* profile2, vector<int>*
 			score_t* scores2_column = scores2.get_column(j);
 
 			//an alignment of a column with another column, after an an alignment of two columns  
-			score_t t = scores2_column[seq1_i];
+			score_t t = scores2_column[(int) seq1_i];
 			score_t t_D = ptr_prev_row->D;
 
 			//..........................................................................
 			//an alignment of a column with another column, after inserting a column of gaps before, into the profile 1
 			score_t t_H = ptr_prev_row->H;
-//			t_H = t_H + t;
 
 			//..........................................................................
 			//an alignment of a column with another column, after inserting a column of gaps before, into the profile 2 
@@ -512,7 +497,6 @@ void CProfile::AlignProfProf(CProfile* profile1, CProfile* profile2, vector<int>
 	dp_row_t prev_row(prof2_width + 1);
 
 	// Frequency of symbols at all columns of profile1 and profile2
-//	vector<pair<int, int>> col1(32);
 	array<pair<int, int>, 32> col1;
 
 	CProfileValues<score_t, NO_SYMBOLS>& scores1 = const_cast<CProfileValues<score_t, NO_SYMBOLS>&>(profile1->scores);
@@ -529,12 +513,7 @@ void CProfile::AlignProfProf(CProfile* profile1, CProfile* profile2, vector<int>
 
 	// Precompute scores for gaps for profile2
 	vector<dp_gap_costs> prof2_gaps(prof2_width + 1);
-
-	//size_t n_gap_open = 0;
-	//size_t n_gap_ext = 0;
-	//size_t n_gap_term_open = 0;
-	//size_t n_gap_term_ext = 0;
-	
+		
 	counter_t n_gap_prof1_start_open, n_gap_prof1_start_ext, n_gap_prof1_start_term_open, n_gap_prof1_start_term_ext,
 		n_gap_prof1_cont_ext, n_gap_prof1_cont_term_ext;
 	vector<dp_gap_corrections> gap_corrections(prof2_width + 1);
@@ -608,9 +587,7 @@ void CProfile::AlignProfProf(CProfile* profile1, CProfile* profile2, vector<int>
 	for (size_t i = 1; i <= prof1_width; ++i)
 	{
 		// Precompute scores for gaps for current and previous row of profile1
-		//score_t prof1_gap_open_prev = scores1.get_value(i - 1, GAP_OPEN);
 		score_t prof1_gap_open_curr = scores1.get_value(i, GAP_OPEN);
-		//score_t prof1_gap_term_open_prev = scores1.get_value(i - 1, GAP_TERM_OPEN);
 		score_t prof1_gap_term_open_curr = scores1.get_value(i, GAP_TERM_OPEN);
 		score_t prof1_gap_ext_curr = scores1.get_value(i, GAP_EXT);
 		score_t prof1_gap_term_ext_curr = scores1.get_value(i, GAP_TERM_EXT);
@@ -635,20 +612,6 @@ void CProfile::AlignProfProf(CProfile* profile1, CProfile* profile2, vector<int>
 		}
 		else
 			curr_row[0].V = -infty;
-
-		// Calculate frequency of symbols in (i-1)-th column of profile1
-/*		col1.clear();
-		size_t col1_n_non_gaps = 0;
-		for (size_t k = 0; k < NO_AMINOACIDS_AND_GAPS; ++k)
-			if (profile1->counters.get_value(i, k))
-			{
-				size_t count = profile1->counters.get_value(i, k);
-				col1.emplace_back(k, count);
-				if (k < NO_AMINOACIDS)
-					col1_n_non_gaps += count;
-			}
-		size_t col1_size = col1.size();
-		*/
 
 		size_t col1_size = 0;
 		size_t col1_n_non_gaps = 0;
@@ -718,19 +681,11 @@ void CProfile::AlignProfProf(CProfile* profile1, CProfile* profile2, vector<int>
 			//an alignment of a column with another column, after inserting a column of gaps before, into the profile 1
 			score_t t_H = prev_row[j - 1].H;
 
-			//One has to check if there is a need of exchanging gap_opens/gap_term_opens (from the column of the profile 1 that is being just aligned) 
-			//into gap_extensions/gap_term_extensions
-			//If so, the value of the variable t has to be corrected, because it was computed with:
-			//t += col1[k].liczba_gap_open * scores2_column[GAP_OPEN];
-			//t += col1[k].liczba_gap_ext * scores2_column[GAP_EXT];
-			//t += col1[k].liczba_gap_term_open * scores2_column[GAP_TERM_OPEN];
-			//t += col1[k].liczba_gap_term_ext * scores2_column[GAP_TERM_EXT];
-
 			if (n_gaps_prof1_to_change || n_gaps_prof1_term_to_change)
 			{
 				//correction by delta_t
-				score_t delta_t = n_gaps_prof1_to_change * (scores2_column[GAP_EXT] - scores2_column[GAP_OPEN]) +
-					n_gaps_prof1_term_to_change * (scores2_column[GAP_TERM_EXT] - scores2_column[GAP_TERM_OPEN]);
+				score_t delta_t = n_gaps_prof1_to_change * (scores2_column[(uint8_t) GAP_EXT] - scores2_column[(uint8_t) GAP_OPEN]) +
+					n_gaps_prof1_term_to_change * (scores2_column[(uint8_t) GAP_TERM_EXT] - scores2_column[(uint8_t) GAP_TERM_OPEN]);
 
 				t_H = t_H + t + delta_t;
 			}

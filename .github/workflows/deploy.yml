@@ -48,18 +48,17 @@ jobs:
       fail-fast: false
       matrix:
         machine: [x64_linux]
-        platform: [avx2]
         compiler: [13]
         include:
-        - {machine: arm64_linux, platform: arm8, compiler: 12}
-        - {machine: x64_mac, platform: avx2, compiler: 13}
-        - {machine: arm64_mac, platform: m1, compiler: 13}
+        - {machine: arm64_linux, compiler: 12}
+        - {machine: x64_mac, compiler: 13}
+        - {machine: arm64_mac, compiler: 13}
        
     runs-on: [self-hosted, famsa, '${{ matrix.machine }}']  
         
     steps:
     - name: make 
-      run: gmake -j32 CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} STATIC_LINK=true PLATFORM=${{ matrix.platform }}
+      run: gmake -j32 CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} STATIC_LINK=true
     - name: tar artifacts
       run: tar -cvzf famsa.tar.gz LICENSE -C ./bin famsa 
 

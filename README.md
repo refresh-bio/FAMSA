@@ -14,8 +14,8 @@
 [![PyPI](https://img.shields.io/pypi/v/pyfamsa?label=PyFAMSA)](https://pypi.org/project/pyfamsa)
 [![WebInterface](https://img.shields.io/badge/%20-Web%20app-blue.svg?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MDAgNjAwIj48cGF0aCBmaWxsPSIjZmZmIiBkPSJNNDUwIDQwMEgxODBjLTYwIDAtMTEwLTQ1LTExMC0xMDAgMC01MiA0My05NSA5Ny0xMDAgMjEtNzQgODgtMTMwIDE2OC0xMzAgNzkgMCAxNDYgNTQgMTY4IDEyNSA2NiAzIDEyMiA1MCAxMjIgMTA1IDAgNTgtNTEgMTAwLTE3NSAxMDB6Ii8+PC9zdmc+)](https://refresh-bio.github.io/tools/famsa/)
 
-[![Nature Biotechnology 10.1038/s41587-026-03095-3](https://img.shields.io/badge/Nat%20Biotechnol-10.1038%2Fs41587--026--03095--3-blue)](https://doi.org/10.1038/s41587-026-03095-3) 
-[![Scientific Reports 10.1038/srep33964](https://img.shields.io/badge/Sci%20Rep-10.1038%2Fsrep33964-blue)](https://www.nature.com/articles/srep33964)
+[![Nature Biotechnology 10.1038/s41587-026-03095-3](https://img.shields.io/badge/Nat%20Biotechnol%202026-10.1038%2Fs41587--026--03095--3-blue)](https://doi.org/10.1038/s41587-026-03095-3) 
+[![Scientific Reports 10.1038/srep33964](https://img.shields.io/badge/Sci%20Rep%202016-10.1038%2Fsrep33964-blue)](https://www.nature.com/articles/srep33964)
 
 FAMSA2 is a progressive algorithm for large-scale multiple sequence alignments:
 * the entire Pfam-A v37.0 (~22 thousand families, ~62 million sequences) was analyzed in 8 hours,	
@@ -76,20 +76,9 @@ Finally, FAMSA can be built from the sources distributed as:
 * Visual Studio 2022 solution for Windows,
 * GNU Make project for Linux and macOS (gmake 4.3 and gcc/g++ 11 or newer required).
 
-FAMSA can be built for x86-64 and ARM64 8 architectures (including Apple M1 based on ARM64 8.4 core) and takes advantage of AVX2 (x86-64) and NEON (ARM) CPU extensions. The default target platform is x86-64 with AVX2 extensions. This, however, can be changed by setting `PLATFORM` variable for `gmake`:
+FAMSA can be built for x86-64 and ARM64 8 architectures (including Apple M1 based on ARM64 8.4 core) and takes advantage of AVX (x86-64) and NEON (ARM) CPU extensions . The target platform is automatically determined during `gmake`. AVX extensions are required for running FAMSA at x86-64 systems (AVX2 and AVX-512 are optional and dipatched at runtime). 
 
-```bash
-gmake PLATFORM=none    # unspecified platform, no extensions
-gmake PLATFORM=sse4    # x86-64 with SSE4.1 
-gmake PLATFORM=avx     # x86-64 with AVX 
-gmake PLATFORM=avx2    # x86-64 with AVX2 (default)
-gmake PLATFORM=avx512  # x86-64 with AVX512 
-gmake PLATFORM=native  # x86-64 with native architecture
-gmake PLATFORM=arm8    # ARM64 8 with NEON  
-gmake PLATFORM=m1      # ARM64 8.4 (especially Apple M1) with NEON 
-```   
-
-Note, that x86-64 binaries determine the supported extensions at runtime, which makes them backwards-compatible. For instance, the AVX executable will also work on SSE-only platform, but with limited performance. An additional `gmake` option can be used to force static linking (may be helpful when binary portability is desired): `gmake STATIC_LINK=true`
+An additional `gmake` option can be used to force static linking (may be helpful when binary portability is desired): `gmake STATIC_LINK=true`
 
 ### macOS support 
 

@@ -1,8 +1,6 @@
 #include "NeighborJoining.h"
 #include "AbstractTreeGenerator.hpp"
 
-#include "../lcs/lcsbp.h"
-
 #include <limits>
 
 // *******************************************************************
@@ -10,10 +8,10 @@ template <Distance _distance>
 void NeighborJoining<_distance>::run(std::vector<CSequence*>& sequences, tree_structure& tree) {
 	
 	float* distances = TriangleMatrix::allocate<float>(sequences.size());
-	CLCSBP lcsbp(instruction_set);
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
 	Transform<float, _distance> transform;
-	calculateDistanceMatrix<CSequence*, float, decltype(transform)>(transform, sequences.data(), (int) sequences.size(), distances, lcsbp);
+	calculateDistanceMatrix<CSequence*, float, decltype(transform)>(transform, sequences.data(), (int) sequences.size(), distances, my_lcs.get());
 
 	computeTree(distances, sequences.size(), tree);
 
@@ -26,7 +24,6 @@ void NeighborJoining<_distance>::runPartial(std::vector<CSequence*>& sequences, 
 	
 	run(sequences, tree);
 }
-
 
 // *******************************************************************
 template <Distance _distance>
@@ -116,7 +113,6 @@ void NeighborJoining<_distance>::computeTree(float* distances, int n_seq, tree_s
 	// join two remanining clusters
 	tree.push_back(node_t(clusters[0].node_id, clusters[1].node_id));
 }
-
 
 // *******************************************************************
 // Explicit template specializations for specified distance measures

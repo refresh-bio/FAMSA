@@ -1,4 +1,6 @@
-### REFRESH group macros - v.1.24 (2026-03-12)
+### REFRESH group macros - v.1.0.29 (2026-09-10)
+
+COMMA := ,
 
 ### Macros for initialization
 define INIT_GLOBALS
@@ -13,6 +15,8 @@ define INIT_GLOBALS
 	$(eval DEFINE_FLAGS:=)
 	$(eval LINKER_FLAGS:=)
 	$(eval CMAKE_OSX_FIX:=)
+	$(eval CMAKE_CMD:=cmake)
+	$(eval WASM_LINK_FLAGS:=)
 	$(eval COMPILER_ALLOWED:=)
 	$(eval TYPE?=release)
 	$(eval PREBUILD_JOBS:=)
@@ -26,18 +30,20 @@ endef
 ### Macros for 3rd-party libraries registration
 # Add zlib-ng
 define ADD_ZLIB_NG
-	$(info *** Adding zlib-ng ***)
-	$(eval ZLIB_DIR:=$(1))
-	$(eval ZLIB_A_DIR:=$(1)/build-g++/zlib-ng)
-	$(eval ZLIB_A:=$(ZLIB_A_DIR)/libz-ng.a)
-	$(eval INCLUDE_DIRS+=-I$(ZLIB_DIR)/build-g++ -I$(ZLIB_DIR)/build-g++/zlib-ng)
-	$(eval LIBRARY_FILES+=$(ZLIB_A))
-	$(eval LINKER_DIRS+=-L $(ZLIB_A_DIR))
-	$(eval PREBUILD_JOBS+=zlib-ng)
-
-	$(eval zlib-ng: $(ZLIB_A))
-	$(eval $(ZLIB_A) : ; \
-		cd $(ZLIB_DIR) && cmake $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -B build-g++/zlib-ng -S . -DZLIB_COMPAT=OFF -DWITH_GZFILEOP=ON; cmake --build build-g++/zlib-ng --config Release)
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping zlib-ng for WebAssembly ***), \
+		$(info *** Adding zlib-ng ***) \
+		$(eval ZLIB_DIR:=$(1)) \
+		$(eval ZLIB_A_DIR:=$(1)/build-g++/zlib-ng) \
+		$(eval ZLIB_A:=$(ZLIB_A_DIR)/libz-ng.a) \
+		$(eval INCLUDE_DIRS+=-I$(ZLIB_DIR)/build-g++ -I$(ZLIB_DIR)/build-g++/zlib-ng) \
+		$(eval LIBRARY_FILES+=$(ZLIB_A)) \
+		$(eval LINKER_DIRS+=-L $(ZLIB_A_DIR)) \
+		$(eval PREBUILD_JOBS+=zlib-ng) \
+		$(eval zlib-ng: $(ZLIB_A)) \
+		$(eval $(ZLIB_A) : ; \
+			cd $(ZLIB_DIR) && $(CMAKE_CMD) $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -B build-g++/zlib-ng -S . -DZLIB_COMPAT=OFF -DWITH_GZFILEOP=ON; cmake --build build-g++/zlib-ng --config Release) \
+	)
 endef
 
 # Propose zlib-ng (to be considered by CHOOSE_...)
@@ -49,19 +55,23 @@ define PROPOSE_ZLIB_NG
 
 	$(eval zlib-ng: $(ZLIB_A))
 	$(eval $(ZLIB_A) : ; \
-		cd $(ZLIB_DIR) && cmake $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -B build-g++/zlib-ng -S . -DZLIB_COMPAT=OFF -DWITH_GZFILEOP=ON; cmake --build build-g++/zlib-ng --config Release)
+		cd $(ZLIB_DIR) && $(CMAKE_CMD) $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -B build-g++/zlib-ng -S . -DZLIB_COMPAT=OFF -DWITH_GZFILEOP=ON \
+		-DBUILD_SHARED_LIBS=OFF -DZLIB_ENABLE_TESTS=OFF -DZLIBNG_ENABLE_TESTS=OFF -DWITH_GTEST=OFF; \
+		cmake --build build-g++/zlib-ng --config Release)
 endef
 
 # Propose isa-l (to be considered by CHOOSE_...)
 define PROPOSE_ISAL
-	$(info *** Proposing isal ***)
-	$(eval ISAL_DIR:=$(1))
-	$(eval ISAL_A_DIR:=$(1)/bin)
-	$(eval ISAL_A:=$(1)/bin/isa-l.a)
-
-	$(eval isa-l: $(ISAL_A))
-	$(eval $(ISAL_A) : ; \
-		cd $(ISAL_DIR) && $(MAKE) -f Makefile.unx)
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping isa-l for WebAssembly ***), \
+		$(info *** Proposing isal ***) \
+		$(eval ISAL_DIR:=$(1)) \
+		$(eval ISAL_A_DIR:=$(1)/bin) \
+		$(eval ISAL_A:=$(1)/bin/isa-l.a) \
+		$(eval isa-l: $(ISAL_A)) \
+		$(eval $(ISAL_A) : ; \
+			cd $(ISAL_DIR) && $(MAKE) -f Makefile.unx) \
+	)
 endef
 
 # Add libdeflate
@@ -70,7 +80,11 @@ define ADD_LIBDEFLATE
 	$(eval INCLUDE_DIRS+=-I$(1))
 	$(eval LIBDEFLATE_DIR:=$(1))
 	$(eval LIBDEFLATE_A_DIR:=$(1))
-	$(eval LIBDEFLATE_A:=$(1)/build/libdeflate.a)
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(eval LIBDEFLATE_BUILD_DIR:=build-wasm), \
+		$(eval LIBDEFLATE_BUILD_DIR:=build) \
+	)
+	$(eval LIBDEFLATE_A:=$(1)/$(LIBDEFLATE_BUILD_DIR)/libdeflate.a)
 	$(eval LIBRARY_FILES+=$(LIBDEFLATE_A))
 	$(eval LINKER_DIRS+=-L $(LIBDEFLATE_A_DIR))
 	$(call TEST_SOFT,cmake)
@@ -78,7 +92,15 @@ define ADD_LIBDEFLATE
 
 	$(eval libdeflate: $(LIBDEFLATE_A))
 	$(eval $(LIBDEFLATE_A): ; \
-		cd $(LIBDEFLATE_DIR) && cmake $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_GZIP=OFF -B build && cmake --build build)
+		cd $(LIBDEFLATE_DIR) && $(CMAKE_CMD) $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_GZIP=OFF -B $(LIBDEFLATE_BUILD_DIR) && cmake --build $(LIBDEFLATE_BUILD_DIR))
+endef
+
+# Add rapidgzip
+define ADD_RAPIDGZIP
+	$(info *** Adding rapidgzip ***)
+	$(eval INCLUDE_DIRS+=-I$(1)/src)
+	$(eval INCLUDE_DIRS+=-I$(3RD_PARTY_DIR)/refresh/compression/lib/zlib_wrapper)
+	$(eval CPP_FLAGS+=-fconstexpr-ops-limit=99000100)
 endef
 
 # Add zstd
@@ -99,7 +121,7 @@ endef
 
 # Add agc
 define ADD_AGC
-$(info *** Adding agc ***)
+	$(info *** Adding agc ***)
 	$(eval INCLUDE_DIRS+=-I$(1)/src/lib-cxx)
 	$(eval AGC_DIR:=$(1))
 	$(eval LIBAGC_A_DIR:=$(1)/bin)
@@ -115,18 +137,20 @@ endef
 
 # Add mimalloc
 define ADD_MIMALLOC
-	$(info *** Adding mimalloc ***)
-	$(eval MIMALLOC_INCLUDE_DIR:=$(1)/include)
-	$(eval INCLUDE_DIRS+=-I$(1)/include)
-	$(eval MIMALLOC_DIR:=$(1))
-	$(eval MIMALLOC_OBJ:=$(1)/mimalloc.o)
-	$(eval PREBUILD_JOBS+=mimalloc_obj)
-
-	$(eval mimalloc_obj: $(MIMALLOC_OBJ))
-	$(eval $(MIMALLOC_OBJ): ; \
-		$(CXX) -DMI_MALLOC_OVERRIDE -O3 -DNDEBUG -fPIC -Wall -Wextra -Wno-unknown-pragmas \
-		-fvisibility=hidden -ftls-model=initial-exec -fno-builtin-malloc -c -I $(MIMALLOC_INCLUDE_DIR) \
-		$(MIMALLOC_DIR)/src/static.c -o $(MIMALLOC_OBJ))
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping mimalloc for WebAssembly ***), \
+		$(info *** Adding mimalloc ***) \
+		$(eval MIMALLOC_INCLUDE_DIR:=$(1)/include) \
+		$(eval INCLUDE_DIRS+=-I$(1)/include) \
+		$(eval MIMALLOC_DIR:=$(1)) \
+		$(eval MIMALLOC_OBJ:=$(1)/mimalloc.o) \
+		$(eval PREBUILD_JOBS+=mimalloc_obj) \
+		$(eval mimalloc_obj: $(MIMALLOC_OBJ)) \
+		$(eval $(MIMALLOC_OBJ): ; \
+			$(CXX) -DMI_MALLOC_OVERRIDE -O3 -DNDEBUG -fPIC -Wall -Wextra -Wno-unknown-pragmas \
+			-fvisibility=hidden -ftls-model=initial-exec -fno-builtin-malloc -c -I $(MIMALLOC_INCLUDE_DIR) \
+			$(MIMALLOC_DIR)/src/static.c -o $(MIMALLOC_OBJ)) \
+	)
 endef
 
 # Add cdflib
@@ -192,64 +216,72 @@ endef
 
 # Add igraph
 define ADD_IGRAPH
-	$(info *** Adding igraph ***)
-	$(eval INCLUDE_DIRS+=-I$(1)/include -I$(1)/build/include)
-	$(eval IGRAPH_DIR:=$(1))
-	$(eval IGRAPH_A_DIR:=$(1)/build/src)
-	$(eval IGRAPH_A:=$(IGRAPH_A_DIR)/libigraph.a)
-	$(eval LIBRARY_FILES+=$(IGRAPH_A))
-	$(eval LINKER_DIRS+=-L $(IGRAPH_A_DIR))
-	$(eval IGRAPH_TARGET:=igraph)
-	$(call TEST_SOFT,cmake)
-	$(call TEST_SOFT,bison)
-	$(call TEST_SOFT,flex)
-	$(eval PREBUILD_JOBS+=igraph)
-
-	$(eval igraph: $(IGRAPH_A))
-	$(eval $(IGRAPH_A): ; \
-		$(if $(filter Darwin,$(OS_TYPE)), \
-			$(eval IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX:=-DIEEE754_DOUBLE_ENDIANNESS_MATCHES=TRUE), \
-			$(eval IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX:=) \
-		) \
-		mkdir -p $(IGRAPH_DIR)/build && cmake $(CMAKE_OSX_FIX) $(IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -S $(IGRAPH_DIR) -B $(IGRAPH_DIR)/build && cmake --build $(IGRAPH_DIR)/build )
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping igraph for WebAssembly ***), \
+		$(info *** Adding igraph ***) \
+		$(eval INCLUDE_DIRS+=-I$(1)/include -I$(1)/build/include) \
+		$(eval IGRAPH_DIR:=$(1)) \
+		$(eval IGRAPH_A_DIR:=$(1)/build/src) \
+		$(eval IGRAPH_A:=$(IGRAPH_A_DIR)/libigraph.a) \
+		$(eval LIBRARY_FILES+=$(IGRAPH_A)) \
+		$(eval LINKER_DIRS+=-L $(IGRAPH_A_DIR)) \
+		$(eval IGRAPH_TARGET:=igraph) \
+		$(call TEST_SOFT,cmake) \
+		$(call TEST_SOFT,bison) \
+		$(call TEST_SOFT,flex) \
+		$(eval PREBUILD_JOBS+=igraph) \
+		$(eval igraph: $(IGRAPH_A)) \
+		$(eval $(IGRAPH_A): ; \
+			$(if $(filter Darwin,$(OS_TYPE)), \
+				$(eval IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX:=-DIEEE754_DOUBLE_ENDIANNESS_MATCHES=TRUE), \
+				$(eval IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX:=) \
+			) \
+			mkdir -p $(IGRAPH_DIR)/build && $(CMAKE_CMD) $(CMAKE_OSX_FIX) $(IEEE754_DOUBLE_ENDIANNESS_MATCHES_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) -S $(IGRAPH_DIR) -B $(IGRAPH_DIR)/build && cmake --build $(IGRAPH_DIR)/build ) \
+	)
 endef
 
 # Add SBWT
 define ADD_SBWT
-	$(info *** Adding SBWT ***)
-	$(eval INCLUDE_DIRS+=-I$(1)/include -I$(1)/sdsl-lite/include -I$(1)/SeqIO/include -I$(1)/build/external/sdsl-lite/build/external/libdivsufsort/include/)
-	$(eval SBWT_DIR:=$(1))
-	$(eval SBWT_A_DIR:=$(1)/build)
-	$(eval SBWT_A:=$(SBWT_A_DIR)/libsbwt_static.a)
-	$(eval SBWT_SDSL_A:=$(SBWT_A_DIR)/external/sdsl-lite/build/lib/libsdsl.a)
-	$(eval SBWT_KMC_CORE_A:=$(SBWT_A_DIR)/external/KMC/build/libkmc_core.a)
-	$(eval SBWT_KMC_TOOLS_A:=$(SBWT_A_DIR)/external/KMC/build/libkmc_tools.a)
-	$(eval LIBRARY_FILES+=$(SBWT_A) $(SBWT_SDSL_A) $(SBWT_KMC_CORE_A) $(SBWT_KMC_TOOLS_A))
-	$(eval LINKER_DIRS+=-L $(SBWT_A_DIR))
-	$(eval PREBUILD_JOBS+=sbwt)
-
-	$(eval sbwt: $(SBWT_A) $(SBWT_SDSL_A) $(SBWT_KMC_CORE_A) $(SBWT_KMC_TOOLS_A))
-	$(eval $(SBWT_A): ; \
-		mkdir -p $(SBWT_DIR)/build && cd $(SBWT_DIR)/build && cmake $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) .. -DMAX_KMER_LENGTH=32 && $(MAKE) -j)
-	$(eval $(SBWT_SDSL_A) : $(SBWT_A))
-	$(eval $(SBWT_KMC_CORE_A) : $(SBWT_A))
-	$(eval $(SBWT_KMC_TOOLS_A) : $(SBWT_A))
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping SBWT for WebAssembly ***), \
+		$(info *** Adding SBWT ***) \
+		$(eval INCLUDE_DIRS+=-I$(1)/include -I$(1)/sdsl-lite/include -I$(1)/SeqIO/include -I$(1)/build/external/sdsl-lite/build/external/libdivsufsort/include/) \
+		$(eval SBWT_DIR:=$(1)) \
+		$(eval SBWT_A_DIR:=$(1)/build) \
+		$(eval SBWT_A:=$(SBWT_A_DIR)/libsbwt_static.a) \
+		$(eval SBWT_SDSL_A:=$(SBWT_A_DIR)/external/sdsl-lite/build/lib/libsdsl.a) \
+		$(eval SBWT_KMC_CORE_A:=$(SBWT_A_DIR)/external/KMC/build/libkmc_core.a) \
+		$(eval SBWT_KMC_TOOLS_A:=$(SBWT_A_DIR)/external/KMC/build/libkmc_tools.a) \
+		$(eval LIBRARY_FILES+=$(SBWT_A) $(SBWT_SDSL_A) $(SBWT_KMC_CORE_A) $(SBWT_KMC_TOOLS_A)) \
+		$(eval LINKER_DIRS+=-L $(SBWT_A_DIR)) \
+		$(eval PREBUILD_JOBS+=sbwt) \
+		$(eval sbwt: $(SBWT_A) $(SBWT_SDSL_A) $(SBWT_KMC_CORE_A) $(SBWT_KMC_TOOLS_A)) \
+		$(eval $(SBWT_A): ; \
+			mkdir -p $(SBWT_DIR)/build && cd $(SBWT_DIR)/build && $(CMAKE_CMD) $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) .. -DMAX_KMER_LENGTH=32 && $(MAKE) -j) \
+		$(eval $(SBWT_SDSL_A) : $(SBWT_A)) \
+		$(eval $(SBWT_KMC_CORE_A) : $(SBWT_A)) \
+		$(eval $(SBWT_KMC_TOOLS_A) : $(SBWT_A)) \
+	)
 endef
 
 # Add chemfiles
 define ADD_CHEMFILES
-	$(info *** Adding chemfiles ***)
-	$(eval CHEMFILES_DIR:=$(1))
-	$(eval CHEMFILES_A_DIR:=$(1)/build)
-	$(eval CHEMFILES_A:=$(CHEMFILES_A_DIR)/libchemfiles.a)
-	$(eval INCLUDE_DIRS+=-I$(CHEMFILES_DIR)/build/include -I$(CHEMFILES_DIR)/include/)
-	$(eval LIBRARY_FILES+=$(CHEMFILES_A))
-	$(eval LINKER_DIRS+=-L $(CHEMFILES_A_DIR))
-	$(eval PREBUILD_JOBS+=chemfiles)
-
-	$(eval chemfiles: $(CHEMFILES_A))
-	$(eval $(CHEMFILES_A) : ; \
-		mkdir -p $(CHEMFILES_DIR)/build && cd $(CHEMFILES_DIR)/build && cmake -DCMAKE_CXX_FLAGS="-DCHEMFILES_DONT_USE_MMAP" $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) .. && cmake --build . -j)
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping chemfiles for WebAssembly ***), \
+		$(info *** Adding chemfiles ***) \
+		$(eval CHEMFILES_DIR:=$(1)) \
+		$(eval CHEMFILES_A_DIR:=$(1)/build) \
+		$(eval CHEMFILES_A:=$(CHEMFILES_A_DIR)/libchemfiles.a) \
+		$(eval INCLUDE_DIRS+=-I$(CHEMFILES_DIR)/build/include -I$(CHEMFILES_DIR)/include/) \
+		$(eval LIBRARY_FILES+=$(CHEMFILES_A)) \
+		$(eval LINKER_DIRS+=-L $(CHEMFILES_A_DIR)) \
+		$(eval PREBUILD_JOBS+=chemfiles) \
+		$(eval chemfiles: $(CHEMFILES_A)) \
+		$(eval .PHONY: chemfiles_build_force) \
+		$(eval chemfiles_build_force: ; \
+			mkdir -p $(CHEMFILES_DIR)/build && cd $(CHEMFILES_DIR)/build && $(CMAKE_CMD) -DCMAKE_CXX_FLAGS="-DCHEMFILES_DONT_USE_MMAP" $(CMAKE_OSX_FIX) -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_C_COMPILER=$(CC) .. && cmake --build . -j) \
+		$(eval $(CHEMFILES_A) : chemfiles_build_force) \
+	)
 endef
 
 # Add hwloc
@@ -267,35 +299,36 @@ define ADD_HWLOC
 	$(eval hwloc: $(HWLOC_A))
 	$(eval $(HWLOC_A) : ; \
 		cd $(HWLOC_DIR) && \
-		$(abspath $(1))/configure --prefix="$(HWLOC_A_DIR)" --enable-static --disable-shared --disable-opencl --disable-cuda --disable-libxml2 && \
+		$(abspath $(1))/configure --prefix="$(HWLOC_A_DIR)" --enable-static --disable-shared --disable-opencl --disable-cuda --disable-libxml2 --disable-pci && \
 		$(MAKE) -C . $(DUMMY_TOOLS) -j && \
 		$(MAKE) -C . $(DUMMY_TOOLS) install)
 endef
 
 # Add oneTBB
 define ADD_ONETBB
-	$(info *** Adding oneTBB ***)
-	$(eval TBB_DIR:=$(abspath $(1)))
-	$(eval TBB_BUILD_DIR:=$(TBB_DIR)/build_gcc)
-	$(eval TBB_INST_DIR:=$(TBB_DIR)/install_gcc)
-	$(eval TBB_A:=$(TBB_INST_DIR)/lib/libtbb.a)
-
-	$(eval INCLUDE_DIRS+=-I$(TBB_DIR)/include)
-	$(eval LIBRARY_FILES+=$(TBB_A))
-	$(eval LINKER_DIRS+=-L $(TBB_INST_DIR))
-	$(eval PREBUILD_JOBS+=oneTBB)
-
-	$(eval oneTBB: $(TBB_A))
-	$(eval $(TBB_A) : ; \
-		mkdir -p $(TBB_BUILD_DIR) && cd $(TBB_BUILD_DIR) && \
-		cmake $(TBB_DIR) \
-				-DCMAKE_BUILD_TYPE=Release \
-				-DBUILD_SHARED_LIBS=OFF \
-				-DTBB_TEST=OFF \
-				-DTBB_HWLOC_CONFIG=ON \
-				-DHWLOC_ROOT="$(HWLOC_A_DIR)" \
-				-DCMAKE_INSTALL_PREFIX="$(TBB_INST_DIR)" && \
-			$(MAKE) -j && $(MAKE) install)
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** Skipping oneTBB for WebAssembly ***), \
+		$(info *** Adding oneTBB ***) \
+		$(eval TBB_DIR:=$(abspath $(1))) \
+		$(eval TBB_BUILD_DIR:=$(TBB_DIR)/build_gcc) \
+		$(eval TBB_INST_DIR:=$(TBB_DIR)/install_gcc) \
+		$(eval TBB_A:=$(TBB_INST_DIR)/lib/libtbb.a) \
+		$(eval INCLUDE_DIRS+=-I$(TBB_DIR)/include) \
+		$(eval LIBRARY_FILES+=$(TBB_A)) \
+		$(eval LINKER_DIRS+=-L $(TBB_INST_DIR)) \
+		$(eval PREBUILD_JOBS+=oneTBB) \
+		$(eval oneTBB: $(TBB_A)) \
+		$(eval $(TBB_A) : ; \
+			mkdir -p $(TBB_BUILD_DIR) && cd $(TBB_BUILD_DIR) && \
+			$(CMAKE_CMD) $(TBB_DIR) \
+					-DCMAKE_BUILD_TYPE=Release \
+					-DBUILD_SHARED_LIBS=OFF \
+					-DTBB_TEST=OFF \
+					-DTBB_HWLOC_CONFIG=ON \
+					-DHWLOC_ROOT="$(HWLOC_A_DIR)" \
+					-DCMAKE_INSTALL_PREFIX="$(TBB_INST_DIR)" && \
+				$(MAKE) -j && $(MAKE) install) \
+	)
 endef
 
 # Add Pybind11
@@ -310,73 +343,6 @@ endef
 define ADD_REFRESH_LIB
 	$(info *** Adding REFRESH libs ***)
 	$(eval REFRESH_DIR:=-I$(1))
-endef
-
-# Add REFRESH VECTOR libs
-define ADD_REFRESH_VECTOR_LIB
-	$(info *** Adding REFRESH VECTOR libs ***)
-	$(eval REFRESH_DIR:=-I$(1))
-	$(eval SRC_REFRESH_VECTOR_DIR := $(1)/refresh/vector_functions/lib)
-	$(eval OBJ_REFRESH_VECTOR_DIR := $(OBJ_DIR)/refresh/vector_functions/lib)
-	$(eval REFRESH_VECTOR_FACTORY_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/vectorized_functions.cpp.o)
-	$(eval REFRESH_VECTOR_SERIAL_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_serial.cpp.o)
-
-	$(eval PREBUILD_JOBS+= \
-		refresh_vector_factory_obj \
-		refresh_vector_serial_obj)
-	$(eval refresh_vector_factory_obj: $(REFRESH_VECTOR_FACTORY_OBJ))
-	$(eval refresh_vector_serial_obj: $(REFRESH_VECTOR_SERIAL_OBJ))
-	$(eval $(REFRESH_VECTOR_FACTORY_OBJ): ; \
-		mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-		$(CXX) -O3 -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/vectorized_functions.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/vectorized_functions.cpp.o)
-	$(eval $(REFRESH_VECTOR_SERIAL_OBJ): ; \
-		mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-		$(CXX) -O3 -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_serial.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_serial.cpp.o)
-	$(eval LIBRARY_FILES += $(REFRESH_VECTOR_FACTORY_OBJ) \
-		$(REFRESH_VECTOR_SERIAL_OBJ))
-
-	$(if $(filter x86_64,$(ARCH_TYPE)), \
-		$(eval REFRESH_VECTOR_SSE42_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_sse42.cpp.o)
-		$(eval REFRESH_VECTOR_AVX_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_avx.cpp.o)
-		$(eval REFRESH_VECTOR_AVX2_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_avx2.cpp.o)
-		$(eval REFRESH_VECTOR_AVX512_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_avx512.cpp.o)
-		$(eval PREBUILD_JOBS+= \
-			refresh_vector_sse42_obj \
-			refresh_vector_avx_obj \
-			refresh_vector_avx2_obj \
-			refresh_vector_avx512_obj)
-		$(eval refresh_vector_sse42_obj: $(REFRESH_VECTOR_SSE42_OBJ))
-		$(eval refresh_vector_avx_obj: $(REFRESH_VECTOR_AVX_OBJ))
-		$(eval refresh_vector_avx2_obj: $(REFRESH_VECTOR_AVX2_OBJ))
-		$(eval refresh_vector_avx512_obj: $(REFRESH_VECTOR_AVX512_OBJ))
-		$(eval $(REFRESH_VECTOR_SSE42_OBJ): ; \
-			mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-			$(CXX) -O3 -msse4.2 -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_sse42.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_sse42.cpp.o)
-		$(eval $(REFRESH_VECTOR_AVX_OBJ): ; \
-			mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-			$(CXX) -O3 -mavx -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_avx.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_avx.cpp.o)
-		$(eval $(REFRESH_VECTOR_AVX2_OBJ): ; \
-			mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-			$(CXX) -O3 -mavx2 -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_avx2.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_avx2.cpp.o)
-		$(eval $(REFRESH_VECTOR_AVX512_OBJ): ; \
-			mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-			$(CXX) -O3 -mavx512f -mavx512dq -mavx512bw -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_avx512.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_avx512.cpp.o)
-		$(eval LIBRARY_FILES += \
-			$(REFRESH_VECTOR_SSE42_OBJ) \
-			$(REFRESH_VECTOR_AVX_OBJ) \
-			$(REFRESH_VECTOR_AVX2_OBJ) \
-			$(REFRESH_VECTOR_AVX512_OBJ)), \
-# ************************************************
-		$(eval REFRESH_VECTOR_NEON_OBJ := $(OBJ_REFRESH_VECTOR_DIR)/impl_neon.cpp.o)
-		$(eval PREBUILD_JOBS+= \
-			refresh_vector_neon_obj)
-		$(eval refresh_vector_neon_obj: $(REFRESH_VECTOR_NEON_OBJ))
-		$(eval $(REFRESH_VECTOR_NEON_OBJ): ; \
-			mkdir -p $(OBJ_REFRESH_VECTOR_DIR) ; \
-			$(CXX) -O3 -march=armv8-a -std=c++20 -c $(SRC_REFRESH_VECTOR_DIR)/impl_neon.cpp -o $(OBJ_REFRESH_VECTOR_DIR)/impl_neon.cpp.o)
-		$(eval LIBRARY_FILES += \
-			$(REFRESH_VECTOR_NEON_OBJ)) \
-	)		
 endef
 
 # Add StatsLib
@@ -605,6 +571,7 @@ define CHECK_COMPILER_VERSION
 	$(eval COMPILER_VERSION_FULL:=$(shell $(CXX) --version | sed -n '1s/^[^0-9]*\([0-9\.]*\).*$$/\1/p'))
 	$(eval COMPILER_VERSION_MAJOR:=$(firstword $(subst ., ,$(COMPILER_VERSION_FULL))))
 
+	$(eval COMPILER_DESC:=$(subst em++,EMCC,$(COMPILER_DESC)))
 	$(eval COMPILER_DESC:=$(subst g++,GCC,$(COMPILER_DESC)))
 	$(eval COMPILER_DESC:=$(subst clang,CLANG,$(COMPILER_DESC)))
 
@@ -651,9 +618,14 @@ define SET_FLAGS
 		) \
 	)
 
-	$(eval C_FLAGS+=-std=$(C_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_C_FLAGS))
-	$(eval CPP_FLAGS+=-std=$(CPP_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_CPP_FLAGS))
-	$(eval LINKER_FLAGS+=-lm -lpthread $(PLATFORM_SPECIFIC_LINKER_FLAGS) $(STATIC_LFLAGS))
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(eval C_FLAGS+=-std=$(C_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_C_FLAGS)) \
+		$(eval CPP_FLAGS+=-std=$(CPP_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_CPP_FLAGS)) \
+		$(eval LINKER_FLAGS+=-lm $(PLATFORM_SPECIFIC_LINKER_FLAGS)), \
+		$(eval C_FLAGS+=-std=$(C_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_C_FLAGS)) \
+		$(eval CPP_FLAGS+=-std=$(CPP_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_CPP_FLAGS)) \
+		$(eval LINKER_FLAGS+=-lm -lpthread $(PLATFORM_SPECIFIC_LINKER_FLAGS) $(STATIC_LFLAGS)) \
+	)
 	$(eval PY_FLAGS:=-Wl,-undefined,dynamic_lookup -shared)
 
 
@@ -664,7 +636,10 @@ define SET_FLAGS
 		$(if $(filter debug,$(1)), \
 			$(eval OPTIMIZATION_FLAGS+=-O0 -g) \
 			$(eval C_FLAGS+=) \
-			$(eval CPP_FLAGS+= ), \
+			$(eval CPP_FLAGS+= ) \
+			$(if $(filter wasm32,$(ARCH_TYPE)), \
+				$(eval WASM_LINK_FLAGS+=-gsource-map --source-map-base /) \
+			), \
 			$(if $(filter ASan,$(1)), \
 				$(eval OPTIMIZATION_FLAGS+=-O3 -g) \
 				$(eval C_FLAGS+=-fsanitize=address) \
@@ -719,19 +694,23 @@ endef
 
 # Choose lib for gzip decompression
 define CHOOSE_GZIP_DECOMPRESSION
-	$(if $(filter x86_64,$(ARCH_TYPE)), \
-    	$(if $(and $(NASM_VERSION),$(ISAL_DIR)), \
-			$(eval GZ_TARGET:=isa-l) \
-			$(eval PREBUILD_JOBS+=isa-l) \
-			$(eval INCLUDE_DIRS+=-I$(ISAL_DIR)/include) ,\
+	$(if $(filter wasm32,$(ARCH_TYPE)), \
+		$(info *** WebAssembly: skipping gzip decompression library ***) \
+		$(eval GZ_TARGET:=none), \
+		$(if $(filter x86_64,$(ARCH_TYPE)), \
+	    	$(if $(and $(NASM_VERSION),$(ISAL_DIR)), \
+				$(eval GZ_TARGET:=isa-l) \
+				$(eval PREBUILD_JOBS+=isa-l) \
+				$(eval INCLUDE_DIRS+=-I$(ISAL_DIR)/include) ,\
+				$(eval GZ_TARGET:=zlib-ng) \
+				$(eval PREBUILD_JOBS+=zlib-ng) \
+				$(eval INCLUDE_DIRS+=-I$(ZLIB_DIR)/build-g++ -I$(ZLIB_DIR)/build-g++/zlib-ng) \
+			), \
 			$(eval GZ_TARGET:=zlib-ng) \
 			$(eval PREBUILD_JOBS+=zlib-ng) \
 			$(eval INCLUDE_DIRS+=-I$(ZLIB_DIR)/build-g++ -I$(ZLIB_DIR)/build-g++/zlib-ng) \
-		), \
-		$(eval GZ_TARGET:=zlib-ng) \
-		$(eval PREBUILD_JOBS+=zlib-ng) \
-		$(eval INCLUDE_DIRS+=-I$(ZLIB_DIR)/build-g++ -I$(ZLIB_DIR)/build-g++/zlib-ng) \
-  	)
+	  	) \
+	)
 
 	$(if $(filter isa-l,$(GZ_TARGET)), \
 		$(info ISAL will be used for gzip decompression) \
@@ -740,12 +719,15 @@ define CHOOSE_GZIP_DECOMPRESSION
 		$(eval LINKER_DIRS+=-L $(ISAL_A_DIR))
 		$(eval C_FLAGS+=-DREFRESH_USE_IGZIP) \
 		$(eval CPP_FLAGS+=-DREFRESH_USE_IGZIP), \
-		$(info zlib-ng will be used for gzip decompression) \
-		$(eval GZ_LIB:=libz-ng.a) \
-		$(eval LIBRARY_FILES+=$(ZLIB_A)) \
-		$(eval LINKER_DIRS+=-L $(ZLIB_A_DIR))
-		$(eval C_FLAGS+=-DREFRESH_USE_ZLIB) \
-		$(eval CPP_FLAGS+=-DREFRESH_USE_ZLIB) \
+		$(if $(filter none,$(GZ_TARGET)), \
+			$(info No gzip decompression library for WebAssembly), \
+			$(info zlib-ng will be used for gzip decompression) \
+			$(eval GZ_LIB:=libz-ng.a) \
+			$(eval LIBRARY_FILES+=$(ZLIB_A)) \
+			$(eval LINKER_DIRS+=-L $(ZLIB_A_DIR))
+			$(eval C_FLAGS+=-DREFRESH_USE_ZLIB) \
+			$(eval CPP_FLAGS+=-DREFRESH_USE_ZLIB) \
+		) \
 	)
 endef
 
@@ -773,38 +755,61 @@ define CHECK_OS_ARCH
 		$(if $(shell grep -q 'avx512' /proc/cpuinfo && echo yes),$(eval CPU_EXTENSIONS_DEFS+=-DSIMD_AVX512),) \
 		$(if $(shell grep -q 'neon' /proc/cpuinfo && echo yes),  $(eval CPU_EXTENSIONS_DEFS+=-DSIMD_NEON),) \
 	)
-	
-	$(if $(filter arm8,$(1)), \
-		$(eval ARCH_FLAGS:=-march=armv8-a -DARCH_ARM) \
-		$(info *** ARMv8 with NEON extensions ***), \
-		$(if $(filter m1,$(1)), \
-			$(eval ARCH_FLAGS:=-march=armv8.4-a -DARCH_ARM -DSIMD_NEON) \
-			$(info *** Apple M1 (or newer) with NEON extensions ***), \
-			$(if $(filter sse2,$(1)), \
-				$(eval ARCH_FLAGS:=-msse2 -m64 -DARCH_X64 -DSIMD_SSE2) \
-				$(info *** x86-64 with SSE2 extensions ***), \
-				$(if $(filter avx,$(1)), \
-					$(eval ARCH_FLAGS:=-mavx -m64 -DARCH_X64 -DSIMD_AVX) \
-					$(info *** x86-64 with AVX extensions ***), \
-					$(if $(filter avx2,$(1)), \
-						$(eval ARCH_FLAGS:=-mavx2 -m64 -DARCH_X64 -DSIMD_AVX2) \
-						$(info *** x86-64 with AVX2 extensions ***), \
-						$(if $(filter avx512,$(1)), \
-							$(eval ARCH_FLAGS:=-mavx512f -mavx512dq -m64 -DARCH_X64 -DSIMD_AVX512) \
-							$(info *** x86-64 with AVX512 extensions ***), \
-							$(if $(filter generic,$(1)), \
-								$(if $(filter x86_64,$(ARCH_TYPE)), \
-									$(eval ARCH_FLAGS:=-DARCH_X64) \
-									$(info *** Unspecified platform - using generic compilation for x86_64 ***), \
-									$(eval ARCH_FLAGS:=-DARCH_ARM) \
-									$(info *** Unspecified platform - using generic compilation for ARM ***)), \
-								$(if $(filter x86_64,$(ARCH_TYPE)), \
-									$(eval ARCH_FLAGS:=-march=native -DARCH_X64) \
-									$(eval ARCH_FLAGS+=$(CPU_EXTENSIONS_DEFS)) \
-									$(info *** Unspecified platform - using native compilation for x86_64 ***), \
-									$(eval ARCH_FLAGS:=-march=native -DARCH_ARM -DSIMD_NEON) \
-									$(eval ARCH_FLAGS+=$(CPU_EXTENSIONS_DEFS)) \
-									$(info *** Unspecified platform - using native compilation for ARM ***)))))))))
+
+	$(if $(filter wasm,$(1)), \
+		$(eval ARCH_FLAGS:=-DARCH_WASM) \
+		$(eval ARCH_TYPE:=wasm32) \
+		$(eval OS_ARCH_TYPE:=wasm32) \
+		$(eval CXX:=em++) \
+		$(eval CC:=emcc) \
+		$(eval AR:=emar) \
+		$(eval CMAKE_CMD:=emcmake cmake) \
+		$(eval WASM_LINK_FLAGS:=-s WASM=1 -s INITIAL_MEMORY=512MB -s MAXIMUM_MEMORY=4GB -s ALLOW_MEMORY_GROWTH=1 -s EXPORTED_RUNTIME_METHODS=callMain$(COMMA)FS -s INVOKE_RUN=0 -s NO_EXIT_RUNTIME=1 -s FORCE_FILESYSTEM=1 -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=2*navigator.hardwareConcurrency+1 -s PROXY_TO_PTHREAD=1 -s MODULARIZE=1 -s EXPORT_NAME=createFAMSA -s TOTAL_STACK=8MB -s DEFAULT_PTHREAD_STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0) \
+		$(eval ARCH_FLAGS+=-DSIMD_WASM -msimd128) \
+		$(info *** WebAssembly - scalar build ***), \
+		$(if $(filter arm8,$(1)), \
+			$(eval ARCH_FLAGS:=-march=armv8-a -DARCH_ARM) \
+			$(info *** ARMv8 with NEON extensions ***), \
+			$(if $(filter m1,$(1)), \
+				$(eval ARCH_FLAGS:=-march=armv8.4-a -DARCH_ARM -DSIMD_NEON) \
+				$(info *** Apple M1 (or newer) with NEON extensions ***), \
+				$(if $(filter sse2,$(1)), \
+					$(eval ARCH_FLAGS:=-msse2 -m64 -DARCH_X64 -DSIMD_SSE2) \
+					$(info *** x86-64 with SSE2 extensions ***), \
+					$(if $(filter avx,$(1)), \
+						$(eval ARCH_FLAGS:=-mavx -m64 -DARCH_X64 -DSIMD_AVX) \
+						$(info *** x86-64 with AVX extensions ***), \
+						$(if $(filter avx2,$(1)), \
+							$(eval ARCH_FLAGS:=-mavx2 -m64 -DARCH_X64 -DSIMD_AVX2) \
+							$(info *** x86-64 with AVX2 extensions ***), \
+							$(if $(filter avx512,$(1)), \
+								$(eval ARCH_FLAGS:=-mavx512f -mavx512dq -m64 -DARCH_X64 -DSIMD_AVX512) \
+								$(info *** x86-64 with AVX512 extensions ***), \
+								$(if $(filter generic,$(1)), \
+									$(if $(filter x86_64,$(ARCH_TYPE)), \
+										$(eval ARCH_FLAGS:=-DARCH_X64) \
+										$(info *** Unspecified platform - using generic compilation for x86_64 ***), \
+										$(eval ARCH_FLAGS:=-DARCH_ARM) \
+										$(info *** Unspecified platform - using generic compilation for ARM ***)), \
+									$(if $(filter native,$(1)), \
+										$(if $(filter x86_64,$(ARCH_TYPE)), \
+											$(eval ARCH_FLAGS:=-march=native -DARCH_X64) \
+											$(eval ARCH_FLAGS+=$(CPU_EXTENSIONS_DEFS)) \
+											$(info *** Native compilation for x86_64 ***), \
+											$(eval ARCH_FLAGS:=-march=native -DARCH_ARM -DSIMD_NEON) \
+											$(eval ARCH_FLAGS+=$(CPU_EXTENSIONS_DEFS)) \
+											$(info *** Native compilation for ARM ***)), \
+										$(if $(filter Darwin,$(OS_TYPE)), \
+											$(if $(filter x86_64,$(ARCH_TYPE)), \
+												$(eval ARCH_FLAGS:=-mavx -m64 -DARCH_X64 -DSIMD_AVX) \
+												$(info *** Unspecified platform - macOS (Intel) detected, using AVX ***), \
+												$(eval ARCH_FLAGS:=-march=armv8.4-a -DARCH_ARM -DSIMD_NEON) \
+												$(info *** Unspecified platform - macOS (Apple Silicon) detected, using ARMv8.4-a with NEON ***)), \
+											$(if $(filter x86_64,$(ARCH_TYPE)), \
+												$(eval ARCH_FLAGS:=-mavx -m64 -DARCH_X64 -DSIMD_AVX) \
+												$(info *** Unspecified platform - x86-64 detected, using AVX ***), \
+												$(eval ARCH_FLAGS:=-march=armv8-a -DARCH_ARM) \
+												$(info *** Unspecified platform - ARM detected, using ARMv8-a ***))))))))))))
 	
 	$(if $(filter Darwin,$(OS_TYPE)), \
 		$(eval SDK_PATH:=$(shell $(CXX) -v 2>&1 | grep -- '--with-sysroot' | sed -E 's/.*--with-sysroot=([^ ]+).*/\1/')) \
@@ -838,13 +843,13 @@ endef
 
 ### Clean library targets
 clean-zlib-ng:
-	-cd $(ZLIB_DIR) && $(MAKE) -f Makefile.in clean && rm -r build-g++
+	-cd $(ZLIB_DIR) && $(MAKE) -f Makefile.in clean && rm -rf build-g++
 
 clean-isa-l:
 	-cd $(ISAL_DIR) && $(MAKE) -f Makefile.unx clean
 
 clean-libdeflate:
-	-cd $(LIBDEFLATE_DIR) && rm -r build
+	-cd $(LIBDEFLATE_DIR) && rm -r $(LIBDEFLATE_BUILD_DIR)
 
 clean-libzstd:
 	-cd $(LIBZSTD_DIR) && $(MAKE) clean
@@ -859,10 +864,10 @@ clean-agc:
 	-cd $(AGC_DIR) && $(MAKE) clean
 
 clean-igraph:
-	-rm -r $(IGRAPH_DIR)/build
+	-rm -rf $(IGRAPH_DIR)/build
 
 clean-hwloc:
-	-rm -r $(HWLOC_DIR)/build
+	-rm -rf $(HWLOC_DIR)/build
 
 clean-mimalloc_obj:
 	-rm $(MIMALLOC_OBJ)
@@ -882,7 +887,7 @@ clean-sbwt:
 	-rm $(SBWT_SDSL_A)
 	-rm $(SBWT_KMC_CORE_A)
 	-rm $(SBWT_KMC_TOOLS_A)
-	-rm -r $(SBWT_A_DIR)
+	-rm -rf $(SBWT_A_DIR)
 
 ### Testing
 define show_var
@@ -978,7 +983,6 @@ _testing:
 
 	$(info * raduls *)
 	$(call show_var_opt,RADULS_DIR)
-	$(call show_var_opt,RADULS_A_DIR)
 	$(call show_var_opt,RADULS_A)
 	$(call show_var_opt,RADULS_INPLACE_DIR)
 	$(call show_var_opt,RADULS_INPLACE_A_DIR)
@@ -991,8 +995,8 @@ _testing:
 	
 	$(info * agc *)
 	$(call show_var_opt,AGC_DIR)
-	$(call show_var_opt,AGC_A_DIR)
-	$(call show_var_opt,AGC_A)
+	$(call show_var_opt,LIBAGC_A_DIR)
+	$(call show_var_opt,LIBAGC_A)
 	
 	$(info * hwloc *)
 	$(call show_var_opt,HWLOC_DIR)

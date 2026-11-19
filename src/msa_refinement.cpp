@@ -1,7 +1,10 @@
 #include "msa.h"
 
 #include "./utils/log.h"
+#include "./utils/progress_reporter.h"
+
 #include <iomanip>
+#include <algorithm>
 
 // *******************************************************************
 void CFAMSA::RefineRandom(CProfile* profile_to_refine, vector<size_t>& dest_prof_id)
@@ -70,7 +73,7 @@ void CFAMSA::RefineMostEmptyAndFullColumn(CProfile* profile_to_refine, vector<si
 #ifdef DEBUG_MODE
 bool CFAMSA::RefineAlignment(string output_file_name, uint32_t no_threads)
 #else
-bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads)
+bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads, IProgressReporter* progressReporter)
 #endif
 {
 	// Restart generator
@@ -78,7 +81,11 @@ bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads)
 
 	if (params.refinement_mode == Refinement::OFF ||
 		(params.refinement_mode == Refinement::AUTO && profile_to_refine->Size() > params.thr_refinement)) {
-		return true;
+		return false;
+	}
+
+	if (progressReporter) {
+		progressReporter->report(0.0);
 	}
 
 	size_t n_ref = params.n_refinements;
@@ -130,9 +137,15 @@ bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads)
 
 	for (i_ref = i_succ_ref = 0; i_succ_ref < n_ref && i_ref < 20 * n_ref; ++i_ref)
 	{
-		LOG_DEBUG << "Computing refinement - " << fixed << setprecision(1) << 100.0 * (double)i_succ_ref / (double)n_ref << "%    (" << i_succ_ref << " of " << n_ref << ")  \r";
+		{
+			double progress = 100.0 * (double)i_succ_ref / (double)n_ref;
+			
+			if (progressReporter) {
+				progressReporter->report(progress);
+			}
+		}
 
-		CProfile profile1(&params, &atp), profile2(&params, &atp);
+		CProfile profile1(&params, atp), profile2(&params, atp);
 
 		RefineMostEmptyAndFullColumn(profile_to_refine, dest_prof_id, gap_stats, valid_gap_stats);
 		valid_gap_stats = true;
@@ -146,24 +159,47 @@ bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads)
 				else
 					profile2.AppendRawSequence(*profile_to_refine->data[i]);
 
+			auto job_prof1 = [&]() { 
+				profile1.Condense(column_mapping1);
+				profile1.OptimizeGaps();
+				};
+
+			auto job_prof2 = [&]() { 
+				profile2.Condense(column_mapping2);
+				profile2.OptimizeGaps();
+				};
+
 			// Condense the profiles (remove empty columns)
-			profile1.Condense(column_mapping1);
-			profile2.Condense(column_mapping2);
+			if(no_threads > 1)
+			{
+				refresh::threads::active_thread_pool_state atp_state;
+				atp->launch([&] {job_prof1(); }, &atp_state);
+				job_prof2();
 
-			profile1.OptimizeGaps();
-			profile2.OptimizeGaps();
-
-			profile1.Size();
-			profile2.Size();
+				atp_state.busy_wait();
+			}
+			else
+			{
+				job_prof1();
+				job_prof2();
+			}
 
 #ifdef DEBUG_MODE
 			int size_min = min(p1_size, p2_size);
 			hist_size[min(9, size_min)]++;
 #endif
 
-			CProfile* prof = new CProfile(&params, &atp);
+			CProfile* prof = new CProfile(&params, atp);
 
-			prof->Align(&profile1, &profile2, no_threads, 4, &column_mapping1, &column_mapping2);
+			auto prof_max_width = std::max<size_t>(profile1.width, profile2.width);
+
+			uint32_t no_wanted_threads = prof_max_width / 128;
+			if(no_wanted_threads < 1)
+				no_wanted_threads = 1;
+			else if(no_wanted_threads > no_threads)
+				no_wanted_threads = no_threads;
+
+			prof->Align(&profile1, &profile2, no_wanted_threads, &column_mapping1, &column_mapping2);
 			sort(prof->data.begin(), prof->data.end(), [](CGappedSequence* p, CGappedSequence* q) {return p->id < q->id; });
 
 			if (!(*prof == *profile_to_refine))		// if the new profile is the same as previous do not score it
@@ -212,6 +248,10 @@ bool CFAMSA::RefineAlignment(CProfile*& profile_to_refine, uint32_t no_threads)
 	if (output_file_name != "")
 		fclose(f_stat);
 #endif
+
+	if (progressReporter) {
+		progressReporter->report(100.0);
+	}
 
 	return true;
 }

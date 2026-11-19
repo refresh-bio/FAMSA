@@ -16,20 +16,6 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include <immintrin.h>
 #endif
 
-void mem_clear(void* ptr, size_t size);
-
-#if defined(SIMD_AVX) || defined(SIMD_AVX2) || defined(SIMD_AVX512)
-void mem_clear_avx(void* ptr, size_t size);
-#endif
-
-#if defined(SIMD_AVX2) || defined(SIMD_AVX512)
-void mem_clear_avx2(void* ptr, size_t size);
-#endif
-
-#if defined(SIMD_NEON)
-void mem_clear_neon(void* ptr, size_t size);
-#endif
-
 // *******************************************************************
 template<typename T>
 T max4(T x1, T x2, T x3, T x4) 
@@ -90,6 +76,39 @@ void tpl_prefetch(T* ptr)
 	//			__builtin_prefetch((&(*dist_vector)[pi[j + prefetch_offset]]), 1, 2);
 	__builtin_prefetch(ptr, 1, 2);
 #endif
+}
+
+// *******************************************************************
+// Same as tpl_prefetch(), but with a non-temporal hint (_MM_HINT_NTA on
+// MSVC / locality 0 on GCC): use this for read-only data with little or
+// no expected reuse before it gets evicted again, so bringing it in
+// doesn't push genuinely hot, reused data (e.g. distance tables) out of
+// L1/L2/L3.
+template<typename T>
+void tpl_prefetch_nta(T* ptr)
+{
+#ifdef _MSC_VER					// Visual C++
+	_mm_prefetch((const char*) ptr, 0);
+#endif
+#ifdef __GNUC__
+	__builtin_prefetch(ptr, 0, 0);
+#endif
+}
+
+// *******************************************************************
+// tpl_prefetch_nta() only touches ptr's own 64B cache line - for a buffer
+// read once with little reuse (like a candidate sequence's data), that
+// covers just its first line; anything past it would otherwise be pulled
+// in later by an ordinary, fully cache-polluting load inside the actual
+// scan. This issues one non-temporal prefetch per 64B line covering the
+// whole [ptr, ptr + n_elems * sizeof(T)) range instead.
+template<typename T>
+void tpl_prefetch_nta_range(T* ptr, size_t n_elems)
+{
+	const char* p = reinterpret_cast<const char*>(ptr);
+	const char* end = p + n_elems * sizeof(T);
+	for (; p < end; p += 64)
+		tpl_prefetch_nta(p);
 }
 
 #endif

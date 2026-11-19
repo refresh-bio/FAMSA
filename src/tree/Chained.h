@@ -2,8 +2,6 @@
 
 #include "AbstractTreeGenerator.h"
 
-
-
 #ifdef DEVELOPER_MODE
 void GuideTree::computeChained(std::vector<CSequence>& sequences);
 {
@@ -32,6 +30,4 @@ void GuideTree::computeChained(std::vector<CSequence>& sequences);
 	for (int i = 2; i < sequences.size(); ++i)
 		guide_tree.emplace_back(idx[i], guide_tree.size() - 1);
 }
-
 #endif
-

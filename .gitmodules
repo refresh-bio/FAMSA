@@ -1,12 +1,18 @@
 [submodule "libs/mimalloc"]
-	path = libs/mimalloc
+	path = 3rd_party/mimalloc
 	url = https://github.com/refresh-bio-dependencies/mimalloc
 [submodule "libs/libdeflate"]
-	path = libs/libdeflate
+	path = 3rd_party/libdeflate
 	url = https://github.com/refresh-bio-dependencies/libdeflate
 [submodule "libs/zlib-ng"]
-	path = libs/zlib-ng
+	path = 3rd_party/zlib-ng
 	url = https://github.com/refresh-bio-dependencies/zlib-ng.git
 [submodule "libs/isa-l"]
-	path = libs/isa-l
+	path = 3rd_party/isa-l
 	url = https://github.com/refresh-bio-dependencies/isa-l.git
+[submodule "libs/refresh_prebuild"]
+	path = 3rd_party/refresh_prebuild
+	url = https://github.com/refresh-bio-dependencies/refresh_prebuild.git
+[submodule "3rd_party/hwloc"]
+	path = 3rd_party/hwloc
+	url = https://github.com/refresh-bio-dependencies/hwloc

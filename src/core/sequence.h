@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _SEQUENCE_H
@@ -55,10 +54,6 @@ public:
 	
 	void DataResize(uint32_t new_size, symbol_t new_symbol);
 
-	void ComputeBitMasks();
-	void ReleaseBitMasks();
-	//string DecodeSequence();
-
 	memory_monotonic_safe* get_mma()
 	{
 		return mma;
@@ -69,7 +64,7 @@ public:
 struct CSequenceView
 {
 	uint32_t length;
-	uint32_t padding1;
+	uint32_t padding;
 	symbol_t* data;
 };
 
@@ -118,7 +113,6 @@ public:
     void RemoveGaps(size_t pos, uint32_t n);
 	symbol_t GetSymbol(size_t pos);
 
-   // void DecodeRaw(symbol_t *seq);
     string Decode();
 	uint32_t NoSymbols();
 

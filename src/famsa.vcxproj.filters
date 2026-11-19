@@ -10,17 +10,14 @@
     <Filter Include="utils">
       <UniqueIdentifier>{2cea1071-a989-47b3-a25e-f9c804ce945f}</UniqueIdentifier>
     </Filter>
-    <Filter Include="lcs">
-      <UniqueIdentifier>{263818da-dcee-49b9-9610-b54e00e4d18b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="libraries">
-      <UniqueIdentifier>{142c24dd-1f53-42a6-b0e5-a9aa8ea15d80}</UniqueIdentifier>
-    </Filter>
     <Filter Include="refresh">
       <UniqueIdentifier>{2ddb2997-c4af-4599-823e-f08b2b60f859}</UniqueIdentifier>
     </Filter>
-    <Filter Include="simd">
-      <UniqueIdentifier>{5a563954-f8ec-4583-a19c-3a1db7df2a0f}</UniqueIdentifier>
+    <Filter Include="refresh\vector_functions">
+      <UniqueIdentifier>{cd34b7c4-1da7-40ae-abfb-2dcee51f52b8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="refresh\vector_functions\lcs_bp">
+      <UniqueIdentifier>{7372bda8-7875-4645-a742-2a2d91b9e097}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -28,12 +25,6 @@
     <ClCompile Include="msa.cpp" />
     <ClCompile Include="core\io_service.cpp">
       <Filter>core</Filter>
-    </ClCompile>
-    <ClCompile Include="lcs\lcsbp.cpp">
-      <Filter>lcs</Filter>
-    </ClCompile>
-    <ClCompile Include="lcs\lcsbp_classic.cpp">
-      <Filter>lcs</Filter>
     </ClCompile>
     <ClCompile Include="utils\log.cpp">
       <Filter>utils</Filter>
@@ -71,9 +62,6 @@
     <ClCompile Include="tree\Clustering.cpp">
       <Filter>tree</Filter>
     </ClCompile>
-    <ClCompile Include="utils\utils.cpp">
-      <Filter>utils</Filter>
-    </ClCompile>
     <ClCompile Include="tree\FastTree.cpp">
       <Filter>tree</Filter>
     </ClCompile>
@@ -93,30 +81,7 @@
       <Filter>core</Filter>
     </ClCompile>
     <ClCompile Include="msa_refinement.cpp" />
-    <ClCompile Include="..\libs\mimalloc\src\static.c">
-      <Filter>libraries</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\lcsbp_avx_intr.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\lcsbp_avx2_intr.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\lcsbp_avx512_intr.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\lcsbp_neon_intr.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\utils_avx.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\utils_avx2.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
-    <ClCompile Include="simd\utils_neon.cpp">
-      <Filter>simd</Filter>
-    </ClCompile>
+    <ClCompile Include="..\3rd_party\mimalloc\src\static.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="msa.h" />
@@ -129,16 +94,7 @@
     <ClInclude Include="core\io_service.h">
       <Filter>core</Filter>
     </ClInclude>
-    <ClInclude Include="lcs\lcsbp.h">
-      <Filter>lcs</Filter>
-    </ClInclude>
-    <ClInclude Include="lcs\lcsbp_classic.h">
-      <Filter>lcs</Filter>
-    </ClInclude>
     <ClInclude Include="utils\log.h">
-      <Filter>utils</Filter>
-    </ClInclude>
-    <ClInclude Include="utils\meta_oper.h">
       <Filter>utils</Filter>
     </ClInclude>
     <ClInclude Include="utils\timer.h">
@@ -154,9 +110,6 @@
       <Filter>core</Filter>
     </ClInclude>
     <ClInclude Include="core\sequence.h">
-      <Filter>core</Filter>
-    </ClInclude>
-    <ClInclude Include="core\version.h">
       <Filter>core</Filter>
     </ClInclude>
     <ClInclude Include="tree\AbstractTreeGenerator.h">
@@ -198,9 +151,6 @@
     <ClInclude Include="utils\utils.h">
       <Filter>utils</Filter>
     </ClInclude>
-    <ClInclude Include="utils\cpuid.h">
-      <Filter>utils</Filter>
-    </ClInclude>
     <ClInclude Include="tree\FastTree.h">
       <Filter>tree</Filter>
     </ClInclude>
@@ -219,29 +169,75 @@
     <ClInclude Include="utils\statistics.h">
       <Filter>utils</Filter>
     </ClInclude>
-    <ClInclude Include="utils\memory_monotonic.h">
-      <Filter>utils</Filter>
-    </ClInclude>
     <ClInclude Include="core\scoring_matrix.h">
       <Filter>core</Filter>
     </ClInclude>
-    <ClInclude Include="..\libs\refresh\active_thread_pool\lib\active_thread_pool.h">
+    <ClInclude Include="..\3rd_party\refresh\active_thread_pool\lib\active_thread_pool.h">
       <Filter>refresh</Filter>
     </ClInclude>
-    <ClInclude Include="..\libs\refresh\active_thread_pool\lib\utils.h">
+    <ClInclude Include="..\3rd_party\refresh\thread_affinity\lib\thread_affinity.h">
       <Filter>refresh</Filter>
     </ClInclude>
-    <ClInclude Include="simd\lcsbp_avx_intr.h">
-      <Filter>simd</Filter>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\cpu_features.hpp">
+      <Filter>refresh\vector_functions</Filter>
     </ClInclude>
-    <ClInclude Include="simd\lcsbp_avx2_intr.h">
-      <Filter>simd</Filter>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\cpu_target.hpp">
+      <Filter>refresh\vector_functions</Filter>
     </ClInclude>
-    <ClInclude Include="simd\lcsbp_avx512_intr.h">
-      <Filter>simd</Filter>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\singleton.hpp">
+      <Filter>refresh\vector_functions</Filter>
     </ClInclude>
-    <ClInclude Include="simd\lcsbp_neon_intr.h">
-      <Filter>simd</Filter>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\variants.hpp">
+      <Filter>refresh\vector_functions</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\vector_functions.hpp">
+      <Filter>refresh\vector_functions</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp.hpp">
+      <Filter>refresh\vector_functions</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_scalar.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_base.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="simd\vec_oper.hpp">
+      <Filter>refresh\vector_functions</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_avx.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_avx2.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_avx512.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_neon.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_wasm.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\vector_functions\lib\functions\lcs_bp\lcs_bp_sse42.hpp">
+      <Filter>refresh\vector_functions\lcs_bp</Filter>
+    </ClInclude>
+    <ClInclude Include="utils\memory_monotonic.h">
+      <Filter>refresh</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\hash_tables\lib\hash_functions.h">
+      <Filter>refresh</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd_party\refresh\compression\lib\file_wrapper.h">
+      <Filter>refresh</Filter>
+    </ClInclude>
+    <ClInclude Include="version.h" />
+    <ClInclude Include="utils\progress_reporter.h">
+      <Filter>utils</Filter>
+    </ClInclude>
+    <ClInclude Include="utils\universal_progress.h">
+      <Filter>utils</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

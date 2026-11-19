@@ -1,0 +1,58 @@
+{
+  "FileVersion": 2,
+  "Id": "cdaa5f75-7b1b-4e32-82e3-1026ddeaffc5",
+  "Items": [
+    {
+      "Id": "f460945f-1f87-4c58-94b3-32c3fec57d46",
+      "Command": "-t 31"
+    },
+    {
+      "Id": "fb5d99ed-bd7d-47ef-896c-bb131957903b",
+      "Command": "-v"
+    },
+    {
+      "Id": "09ad9a44-5f75-40b7-a060-a16a3b0a80b7",
+      "Command": "-gz"
+    },
+    {
+      "Id": "f20ca88f-6ee2-4f47-a74c-0c20082607cf",
+      "Command": "-medoidtree"
+    },
+    {
+      "Id": "b6d33eb0-53c7-42d6-a64f-b63ef4fcfa7c",
+      "Command": "-gt sl"
+    },
+    {
+      "Id": "70aa1a0d-52ab-4331-a3c2-d4e4701bacb1",
+      "Command": "k:\\famsa\\large\\ACPS"
+    },
+    {
+      "Id": "40aaea94-3aaf-40c9-9162-48670b754478",
+      "Command": "k:\\famsa\\small\\bv"
+    },
+    {
+      "Id": "b27cd852-5189-49a4-9a5c-6ffa73005f57",
+      "Command": "k:\\famsa\\huge\\LRR"
+    },
+    {
+      "Id": "2ea798f5-7f65-4eec-a8e1-12455cf233d0",
+      "Command": "k:\\famsa\\small\\cyto"
+    },
+    {
+      "Id": "ef000298-acec-44f6-8225-2682a841a5fa",
+      "Command": "k:\\famsa\\ACPS.msa"
+    },
+    {
+      "Id": "fbef4124-54b8-4848-b770-f9cc07bfd44e",
+      "Command": "k:\\famsa\\ACPS.msa2"
+    },
+    {
+      "Id": "79c2949a-9118-4977-bc59-60032983f0e6",
+      "Command": "k:/famsa/huge/AAA"
+    },
+    {
+      "Id": "5f2c2be6-2620-441e-8752-46a6567c9919",
+      "Command": "k:\\famsa\\out.msa.gz"
+    }
+  ]
+}

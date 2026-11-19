@@ -3,8 +3,8 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
+
 #pragma once
 
 #include <string>
@@ -14,7 +14,6 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 // tree structure
 using node_t = std::pair<int, int>;
 using tree_structure = std::vector<node_t>;
-
 
 // class representing distance
 enum class Distance {
@@ -61,8 +60,8 @@ public:
 	
 	static std::string toString(Method v) {
 		switch (v) {
-		case SLINK:				return "single linkage (SLINK)";
-		case MST_Prim:			return "single linkage (MST+Prim)";
+		case SLINK:				return "single linkage";
+		case MST_Prim:			return "single linkage";
 		case UPGMA:				return "upgma";
 		case UPGMA_modified:	return "upgma_modified";
 		case NJ:				return "nj";
@@ -103,7 +102,6 @@ public:
 		return SLINK;
 	}
 };
-
 
 class TriangleMatrix {
 public:

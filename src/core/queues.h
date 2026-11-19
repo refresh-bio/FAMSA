@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _QUEUES_H
@@ -14,8 +13,10 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include <condition_variable>
 #include <queue>
 #include <map>
+#include <unordered_map>
 #include <list>
 #include <stack>
+#include <optional>
 
 #include "../core/defs.h"
 #include "../core/sequence.h"
@@ -24,11 +25,11 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 class CProfileQueue
 {
 	vector<CGappedSequence*> *gapped_sequences;
-	map<size_t, CProfile*> *profiles;
+	unordered_map<size_t, CProfile*> *profiles;
 	vector<pair<int, int>> *guide_tree;
 
 	uint32_t max_no_threads;
-	map<size_t, uint32_t> m_reserved_threads;
+	unordered_map<size_t, uint32_t> m_reserved_threads;
 	uint32_t no_working_threads;
 
 	vector<pair<int, int>>::iterator gt_iter;
@@ -46,13 +47,15 @@ class CProfileQueue
 	mutex mtx;
 	condition_variable cv;
 
-	void CheckAlignInParallel(CProfile *prof1, CProfile *prof2, uint32_t& no_threads, uint32_t& no_rows_per_box);
+	void CheckAlignInParallel(CProfile *prof1, CProfile *prof2, uint32_t& no_threads);
 
 public:
-	CProfileQueue(vector<CGappedSequence*> *_gapped_sequences, map<size_t, CProfile*> *_profiles, vector<pair<int, int>> *_guide_tree, uint32_t _max_no_threads);
+	CProfileQueue(vector<CGappedSequence*> *_gapped_sequences, unordered_map<size_t, CProfile*> *_profiles, vector<pair<int, int>> *_guide_tree, uint32_t _max_no_threads);
 	~CProfileQueue();
 
-	bool GetTask(size_t &prof_id, CGappedSequence *&gs, CProfile *&prof1, CProfile *&prof2, uint32_t &no_threads, uint32_t &no_rows_per_block);
+	bool GetTask(size_t &prof_id, CGappedSequence *&gs, CProfile *&prof1, CProfile *&prof2, uint32_t &no_threads);
+	uint32_t TryGetTask(size_t &prof_id, CGappedSequence *&gs, CProfile *&prof1, CProfile *&prof2, uint32_t &no_threads);
+	bool Empty();
 	void AddSolution(size_t prof_id, CProfile *prof);
 };
 
@@ -177,6 +180,7 @@ public:
 	}
 };
 
+#if 0
 // *******************************************************************************************
 // Multithreading queue with registering mechanism:
 //   * The queue can report whether it is in wainitng for new data state or there will be no new data
@@ -305,41 +309,142 @@ public:
 		return n_elements;
 	}
 };
-
-// *****************************************************************************************
-//
-class CBarrier
+#else
+// *******************************************************************************************
+// Multithreading queue with registering mechanism (ring-of-slots version).
+template<typename T> class CLimitedPriorityQueue
 {
-public:
-	CBarrier(const CBarrier&) = delete;
-	CBarrier& operator=(const CBarrier&) = delete;
-	explicit CBarrier(unsigned int count) :
-		m_count(count), m_generation(0),
-		m_count_reset_value(count)
+	struct alignas(64) slot_t				
 	{
-	}
-	void arrive_and_wait()
-	{
-		std::unique_lock< std::mutex > lock(m_mutex);
-		unsigned int gen = m_generation;
-		if (--m_count == 0)
-		{
-			m_generation++;
-			m_count = m_count_reset_value;
-			m_cond.notify_all();
-			return;
-		}
-		while (gen == m_generation)
-			m_cond.wait(lock);
-	}
-private:
-	std::mutex m_mutex;
-	std::condition_variable m_cond;
-	unsigned int m_count;
-	unsigned int m_generation;
-	unsigned int m_count_reset_value;
-};
+		std::mutex mtx;
+		std::condition_variable cv_free;	
+		std::condition_variable cv_full;	
+		size_t seq = 0;
+		std::optional<T> data;
+	};
 
+	std::unique_ptr<slot_t[]> slots;
+	size_t n_slots = 0;
+
+	alignas(64) std::atomic<size_t> pop_ticket{ 0 };	
+	alignas(64) std::atomic<int> n_producers{ 0 };
+	std::atomic<size_t> n_elements{ 0 };
+
+public:
+	// *******************************************************************************************
+	CLimitedPriorityQueue(const int _n_producers, const size_t _size_limit)
+	{
+		Restart(_n_producers, _size_limit);
+	}
+
+	// *******************************************************************************************
+	~CLimitedPriorityQueue() = default;
+
+	CLimitedPriorityQueue(const CLimitedPriorityQueue&) = delete;
+	CLimitedPriorityQueue& operator=(const CLimitedPriorityQueue&) = delete;
+
+	// *******************************************************************************************
+	void Restart(const int _n_producers, size_t _size_limit)
+	{
+		if (_size_limit < 2)
+			_size_limit = 2;
+
+		if (!slots || _size_limit != n_slots)
+		{
+			slots.reset(new slot_t[_size_limit]);
+			n_slots = _size_limit;
+		}
+
+		for (size_t i = 0; i < n_slots; ++i)
+		{
+			slots[i].seq = i;
+			slots[i].data.reset();
+		}
+
+		pop_ticket.store(0);
+		n_elements.store(0);
+		n_producers.store(_n_producers);
+	}
+
+	// *******************************************************************************************
+	bool IsEmpty() const
+	{
+		return n_elements.load() == 0;
+	}
+
+	// *******************************************************************************************
+	bool IsCompleted() const
+	{
+		return n_elements.load() == 0 && n_producers.load() == 0;
+	}
+
+	// *******************************************************************************************
+	void MarkCompleted()
+	{
+		if (n_producers.fetch_sub(1) != 1)
+			return;
+
+		for (size_t i = 0; i < n_slots; ++i)
+		{
+			{ std::lock_guard<std::mutex> lck(slots[i].mtx); }
+			slots[i].cv_full.notify_all();
+		}
+	}
+
+	// *******************************************************************************************
+	void Push(T data, const size_t priority)
+	{
+		Emplace(priority, std::move(data));
+	}
+
+	// *******************************************************************************************
+	void Emplace(const size_t priority, T&& data)
+	{
+		slot_t& s = slots[priority % n_slots];
+
+		{
+			std::unique_lock<std::mutex> lck(s.mtx);
+			s.cv_free.wait(lck, [&] { return s.seq == priority; });
+
+			s.data.emplace(std::move(data));
+			s.seq = priority + 1;
+			n_elements.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		s.cv_full.notify_all();
+	}
+
+	// *******************************************************************************************
+	bool Pop(T& data)
+	{
+		const size_t c = pop_ticket.fetch_add(1);
+		slot_t& s = slots[c % n_slots];
+
+		{
+			std::unique_lock<std::mutex> lck(s.mtx);
+			s.cv_full.wait(lck, [&] { return s.seq == c + 1 || n_producers.load() == 0; });
+
+			if (s.seq != c + 1)					
+				return false;
+
+			data = std::move(*s.data);
+			s.data.reset();
+			s.seq = c + n_slots;
+			n_elements.fetch_sub(1, std::memory_order_relaxed);
+		}
+
+		s.cv_free.notify_all();					
+
+		return true;
+	}
+
+	// *******************************************************************************************
+	size_t GetSize() const
+	{
+		return n_elements.load();
+	}
+};
+#endif
 
 // ************************************************************************************
 // Multithreading queue with registering mechanism:
@@ -358,9 +463,6 @@ template<typename T> class RegisteringQueue
 	condition_variable cv_queue_empty;
 
 public:
-
-
-
 	// *****************************************************************************************
 	//
 	RegisteringQueue(int _n_producers, int size = 0)
@@ -472,6 +574,5 @@ public:
 		return n_elements;
 	}
 };
-
 
 #endif

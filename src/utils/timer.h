@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _TIMER_H
@@ -39,8 +38,6 @@ typedef struct
 	ULARGE_INTEGER start;
 	ULARGE_INTEGER stop;
 } thread_watch_t;
-
-
 
 #else
 #include <sys/time.h>

@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #ifndef _MSA_H
@@ -12,6 +11,7 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include <string>
 #include <vector>
 #include <set>
+#include <unordered_set>
 #include <random>
 #include <thread>
 #include <mutex>
@@ -24,9 +24,13 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include "./core/params.h"
 #include "./utils/timer.h"
 #include "./utils/statistics.h"
+#include "./utils/progress_reporter.h"
 
-#include "./lcs/lcsbp.h"
-#include "./lcs/lcsbp_classic.h"
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+#include <refresh/thread_affinity/lib/thread_affinity.h>
+#endif
+
+#include <refresh/active_thread_pool/lib/active_thread_pool.h>
 
 class AbstractTreeGenerator;
 
@@ -38,25 +42,30 @@ protected:
 	static const int TIMER_ALIGNMENT = 2;
 	static const int TIMER_REFINMENT = 3;
 	static const int TIMER_TREE_STORE = 4;
+	static const int TIMER_DUPLICATE_REMOVAL = 5;
 
 	CParams params;
 	instruction_set_t instruction_set;
 	
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+	refresh::thread_affinity_group atp_thread_affinity_group;
+#endif
+
+	refresh::threads::active_thread_pool<> *atp{nullptr};
+
 	vector<vector<score_t>> score_matrix;
 	vector<score_t> score_vector;
 
 	vector<CGappedSequence> gapped_sequences;
 
-	refresh::active_thread_pool_v2 atp;
-
-	map<size_t, CProfile*> profiles;
+	unordered_map<size_t, CProfile*> profiles;
 	CProfile *final_profile;
 
 	mt19937 rnd_rfn;
 
-	set<int> already_refined;
+	unordered_set<int> already_refined;
 
-	CStopWatch timers[5];
+	CStopWatch timers[6];
 
 	Statistics statistics;
 
@@ -85,20 +94,34 @@ public:
 	CFAMSA(CParams& _params);
 	~CFAMSA();
 
-	CProfile* ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequences, tree_structure& guide_tree);
+	CProfile* ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequences, tree_structure& guide_tree, IProgressReporter* progressReporter);
 #ifdef DEBUG_MODE
 	bool RefineAlignment(string output_file_name = "", uint32_t no_threads);
 #else
-	bool RefineAlignment(CProfile *&profile_to_refine, uint32_t no_threads);
+	bool RefineAlignment(CProfile *&profile_to_refine, uint32_t no_threads, IProgressReporter* progressReporter);
 #endif
 
 	bool GetAlignment(vector<CGappedSequence*> &result);
-  void adjustParams(int n_seqs);
+    void adjustParams(int n_seqs);
 	
 	score_t GetScore() { return final_profile != nullptr ? final_profile->total_score : 0;  }
 	
 	const Statistics& getStatistics() const { return statistics;  }
 	Statistics& getStatistics() { return statistics; }
+
+	refresh::threads::active_thread_pool<>* getActiveThreadPool(bool createIfNull) { 
+		if (createIfNull && atp == nullptr) {
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+			atp = new refresh::threads::active_thread_pool<>(0, params.n_threads, std::chrono::milliseconds(2), [this](std::function<void()> f) { return this->atp_thread_affinity_group.new_thread(std::move(f)); });
+#else
+			atp = new refresh::threads::active_thread_pool<>(params.n_threads, params.n_threads);
+#endif
+		}
+
+		return atp; 
+	}
+
+	
 
 #ifdef DEBUG_MODE
 	double GetEstimatedIdentity()
@@ -111,6 +134,5 @@ public:
 
 	bool alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>& p2);
 };
-
 
 #endif

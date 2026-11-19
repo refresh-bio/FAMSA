@@ -17,3 +17,10 @@ FAMSA.VC.db
 /obj
 /bin
 /libs/nasm
+/3rd_party/nasm-win
+/web/famsa.js
+/web/famsa.wasm
+/.claude/launch.json
+/web/famsa.wasm.map
+/3rd_party/hwloc_vs
+/croc

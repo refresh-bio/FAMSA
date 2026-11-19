@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #include "msa.h"
@@ -16,6 +15,9 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include "./tree/DistanceCalculator.h"
 #include "./core/io_service.h"
 #include "./utils/log.h"
+
+#include "./utils/universal_progress.h"
+
 
 #undef min
 #undef max
@@ -34,6 +36,7 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include <numeric>
 #include <fstream>
 #include <sstream>
+#include <filesystem>
 
 using namespace std;
 
@@ -43,8 +46,11 @@ using namespace std;
 CFAMSA::CFAMSA(CParams& _params) :
 	params(_params), 
 	instruction_set(params.instruction_set), 
-	final_profile(nullptr),
-	atp(_params.n_threads, _params.n_threads)
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+	atp_thread_affinity_group(refresh::thread_affinity_group::core_preference::prefer_performance, refresh::thread_affinity_group::debug_level::none),
+#endif
+	final_profile(nullptr)
+
 {
 	initScoreMatrix();
 }
@@ -53,6 +59,9 @@ CFAMSA::CFAMSA(CParams& _params) :
 CFAMSA::~CFAMSA()
 {
 	delete final_profile;
+
+	if(atp)
+		delete atp;
 }
 
 // *******************************************************************
@@ -143,10 +152,10 @@ std::shared_ptr<AbstractTreeGenerator> CFAMSA::createTreeGenerator(const CParams
 	else if (params.gt_method == GT::MST_Prim) {
 		// Prim's minimum spanning tree 
 		if (params.distance == Distance::indel_div_lcs) {
-			gen = make_shared<MSTPrim<Distance::indel_div_lcs>>(params.n_threads, params.instruction_set);
+			gen = make_shared<MSTPrim<Distance::indel_div_lcs>>(params.n_threads, params.instruction_set, params.gt_thr_L3, params.gt_thr_L3_explicit);
 		}
 		else if (params.distance == Distance::indel075_div_lcs) {
-			gen = make_shared<MSTPrim<Distance::indel075_div_lcs>>(params.n_threads, params.instruction_set);
+			gen = make_shared<MSTPrim<Distance::indel075_div_lcs>>(params.n_threads, params.instruction_set, params.gt_thr_L3, params.gt_thr_L3_explicit);
 		}
 	}
 	else if (params.gt_method == GT::UPGMA || params.gt_method == GT::UPGMA_modified) {
@@ -234,8 +243,6 @@ std::shared_ptr<AbstractTreeGenerator> CFAMSA::createTreeGenerator(const CParams
 				ft->registerObserver(make_shared<SeedDumper>(params.seed_file_name));
 			}
 		}
-
-		
 	}
 
 	return gen;
@@ -266,7 +273,7 @@ void CFAMSA::sortAndExtendSequences(std::vector<CSequence>& sequences) {
 	}
 
 	// put sequences in the ordered collection with length extension
-	for (int i = 0; i < seq_ptrs.size(); ++i) {
+	for (int i = 0; i < (int) seq_ptrs.size(); ++i) {
 		output.emplace_back(std::move(sequences[seq_ptrs[i]->original_no]));
 		output.back().DataResize(max_seq_len, UNKNOWN_SYMBOL);
 	}
@@ -296,19 +303,6 @@ void CFAMSA::extendSequences(std::vector<CSequence>& sequences) {
 	int n_seqs = (int)sequences.size();
 	for (int i = 0; i < n_seqs; ++i) {
 		sequences[i].DataResize(max_seq_len, UNKNOWN_SYMBOL);
-		
-		/*
-		
-		if (i == representative.original_no) {
-			// non-duplicate -> extend
-			sequences[i].DataResize(max_seq_len, UNKNOWN_SYMBOL);
-		}
-		else {
-			// duplicate -> just reallocate to free memory later
-			sequences[i].DataResize(max_seq_len, UNKNOWN_SYMBOL);
-			//sequences[i].DataResize(sequences[i].length, UNKNOWN_SYMBOL);
-		}
-		*/
 	}
 
 	if (mma) {
@@ -357,38 +351,98 @@ void CFAMSA::removeDuplicates(std::vector<CSequence*>& sorted_seqs, std::vector<
 
 // *******************************************************************
 // Compute Alignment according to guide tree
-CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequences, tree_structure& guide_tree)
+CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequences, tree_structure& guide_tree, IProgressReporter* progressReporter)
 {
-	CProfile* profile = new CProfile(&params, &atp);
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+	atp = new refresh::threads::active_thread_pool<>(0, params.n_threads, std::chrono::milliseconds(2), [this](std::function<void()> f) { return this->atp_thread_affinity_group.new_thread(std::move(f)); });
+#else
+	atp = new refresh::threads::active_thread_pool<>(params.n_threads, params.n_threads);
+#endif
+
+	if (progressReporter) {
+		progressReporter->report(0.0);
+	}
+
+	CProfile* profile = new CProfile(&params, atp);
 
 	profile->Clear();
 
 	CProfileQueue pq(&gapped_sequences, &profiles, &guide_tree, params.n_threads);
 
-	vector<thread *> workers(params.n_threads, nullptr);
-
 	uint32_t computed_prof = 0;
+	int last_wasm_pct2 = -1;
 	mutex mtx;
 
 	size_t ref_thr = params.thr_internal_refinement;
 
-	for(uint32_t i = 0; i < params.n_threads; ++i)
-		workers[i] = new thread([&]{
-			CGappedSequence *gs;
-			CProfile *prof1;
-			CProfile *prof2;
-			CProfile *prof_sol;
-			size_t prof_id;
-			//bool only_task;
-			uint32_t no_threads;
-			uint32_t no_rows_per_box;
+	const size_t n_seq = gapped_sequences.size();
+	
+	atomic<uint32_t> no_working_threads = params.n_threads;
 
-//			while(pq.GetTask(prof_id, gs, prof1, prof2, only_task))
-			while(pq.GetTask(prof_id, gs, prof1, prof2, no_threads, no_rows_per_box))
+	auto t0 = chrono::high_resolution_clock::now();
+
+	refresh::threads::active_thread_pool_state atp_state;
+
+	for (uint32_t i = 0; i < params.n_threads; ++i)
+		atp->launch([&] {
+		CGappedSequence* gs;
+		CProfile* prof1;
+		CProfile* prof2;
+		CProfile* prof_sol;
+		size_t prof_id;
+		//bool only_task;
+		uint32_t no_threads;
+
+		uint32_t no_tasks_in_queue_plus_1 = 0;
+
+		auto try_allocate_threads = [&](uint32_t requested_threads) -> uint32_t {
+			uint32_t allocated_threads = 0;
+
+			while (true)
 			{
-				if(gs != nullptr)
+				uint32_t local_no_working_threads = no_working_threads.load();
+				uint32_t no_threads_unused = params.n_threads - local_no_working_threads;
+
+				if (requested_threads > no_threads_unused + 1)
+					requested_threads = no_threads_unused + 1;
+				if (requested_threads < 1)
+					requested_threads = 1;
+
+				uint32_t desired_no_working_threads = local_no_working_threads + requested_threads - 1;
+
+				if (no_working_threads.compare_exchange_strong(local_no_working_threads, desired_no_working_threads))
 				{
-					prof_sol = new CProfile(*gs, &params);
+					allocated_threads = requested_threads;
+					break;
+				}
+			}
+
+			return allocated_threads;
+			};
+
+		while ((no_tasks_in_queue_plus_1 = pq.TryGetTask(prof_id, gs, prof1, prof2, no_threads)) > 0)
+		{
+			if (gs != nullptr)
+			{
+				prof_sol = new CProfile(*gs, &params);
+			}
+			else
+			{
+				if (no_working_threads.load() == params.n_threads)
+				{
+					// Internal refinement
+					if (prof1->Size() + prof2->Size() > ref_thr)
+					{
+						if (prof1->Size() <= ref_thr && prof1->Size() > 2)
+							RefineAlignment(prof1, 1, nullptr);
+
+						if (prof2->Size() <= ref_thr && prof2->Size() > 2)
+							RefineAlignment(prof2, 1, nullptr);
+					}
+
+					prof_sol = new CProfile(prof1, prof2, &params, 1, atp);
+
+//					cout << "(" + std::to_string(params.n_threads) + ": " + std::to_string(no_tasks_in_queue_plus_1) + ", " + std::to_string(no_working_threads) + ")\t";
 				}
 				else
 				{
@@ -396,43 +450,72 @@ CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequenc
 					if (prof1->Size() + prof2->Size() > ref_thr)
 					{
 						if (prof1->Size() <= ref_thr && prof1->Size() > 2)
-							RefineAlignment(prof1, no_threads);
+						{
+							auto no_threads_allocated = try_allocate_threads(prof1->width / 128);
+							RefineAlignment(prof1, no_threads_allocated, nullptr);
+							no_working_threads.fetch_sub(no_threads_allocated - 1);
+						}
+
 						if (prof2->Size() <= ref_thr && prof2->Size() > 2)
-							RefineAlignment(prof2, no_threads);
+						{
+							auto no_threads_allocated = try_allocate_threads(prof2->width / 128);
+							RefineAlignment(prof2, no_threads_allocated, nullptr);
+							no_working_threads.fetch_sub(no_threads_allocated - 1);
+						}
 					}
 
-					prof_sol = new CProfile(prof1, prof2, &params, no_threads, no_rows_per_box, &atp);
+					auto prof_max_width = std::max(prof1->width, prof2->width);
 
-					delete prof1;
-					delete prof2;
+					uint32_t no_threads_allocated = try_allocate_threads(prof_max_width / 128);
+
+					prof_sol = new CProfile(prof1, prof2, &params, no_threads_allocated, atp);
+
+					no_working_threads.fetch_sub(no_threads_allocated - 1);
 				}
 
-				pq.AddSolution(prof_id, prof_sol);
+				delete prof1;
+				delete prof2;
+			}		
 
-				if (params.very_verbose_mode)
-				{
-					lock_guard<mutex> lck(mtx);
-					computed_prof++;
+			pq.AddSolution(prof_id, prof_sol);
 
-					if (computed_prof % 100 == 0 || 
-						(computed_prof % 10 == 0 && (double) computed_prof / (2 * gapped_sequences.size() - 1) > 0.95))
-					{
-						LOG_NORMAL << "Computing alignment - " << fixed << setprecision(1) << 100.0 * computed_prof / (2 * gapped_sequences.size()-1) << 
-							"%    (" << computed_prof << " of " << (2 * gapped_sequences.size() - 1) << ")\r";
-						fflush(stdout);
+			{
+				lock_guard<mutex> lck(mtx);
+				computed_prof++;
+
+				double _pct2 = 100.0 * computed_prof / (2 * gapped_sequences.size() - 1);
+
+				if (progressReporter) {
+					// 1% granularity normally, 0.1% granularity above 95% for smooth finish
+					int ipct2 = (int)(_pct2 * (_pct2 > 95.0 ? 10.0 : 1.0));
+					if (ipct2 > last_wasm_pct2) {
+						last_wasm_pct2 = ipct2;
+						progressReporter->report(_pct2);
 					}
+				}
+
+				auto t1 = chrono::high_resolution_clock::now();
+				auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+
+				if (progressReporter && elapsed > 100)
+				{
+					progressReporter->report((float)_pct2);
+					t0 = t1;
 				}
 			}
-		});
+		}
+			
+		no_working_threads.fetch_sub(1);
+			}, &atp_state);
 
-	for(auto p : workers)
-	{
-		p->join();
-		delete p;
-	}
-	workers.clear();
+	atp_state.wait();
 
 	profile = profiles.begin()->second;
+
+	if (progressReporter)
+	{
+		progressReporter->report(100.0);
+	}
 
 	return profile;
 }
@@ -488,10 +571,10 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 		<< "  no. of refinements: " << params.n_refinements << "\n"
 		<< "  refinement threshold: " << params.thr_refinement << "\n"
 		<< "  scroing matrix: " << ScoringMatrices::toString(params.matrix_type) << "\n"
-		<< "  gap open cost (rescalled): " << params.gap_open << "\n"
-		<< "  gap extension cost (rescalled): " << params.gap_ext << "\n"
-		<< "  gap terminal open cost (rescalled): " << params.gap_term_open << "\n"
-		<< "  gap terminal extension cost (rescalled): " << params.gap_term_ext << "\n"
+		<< "  gap open cost: " << params.gap_open_base << " (rescalled: "  << -params.gap_open  / cost_cast_factor  <<")\n"
+		<< "  gap extension cost: " << params.gap_ext_base << " (rescalled: " << -params.gap_ext / cost_cast_factor << ")\n"
+		<< "  gap terminal open cost: " << params.gap_term_open_base << " (rescalled: " << -params.gap_term_open / cost_cast_factor << ")\n"
+		<< "  gap terminal extension cost: " << params.gap_term_ext_base << " (rescalled: " << -params.gap_term_ext / cost_cast_factor << ")\n"
 		<< "  gap cost scaller log-term: " << params.scaler_log << "\n"
 		<< "  gap cost scaller div-term: " << params.scaler_div << "\n"
 		<< "  enable gap rescaling: " << params.enable_gap_rescaling << "\n"
@@ -506,7 +589,7 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 		LoadRefSequences();
 #endif
 
-	string instr_names[] = { "None", "SSE", "SSE2", "SSE3", "SSE3S", "SSE41", "SSE42", "AVX", "AVX2", "AVX512", "NEON"};
+	string instr_names[] = { "None", "SSE", "SSE2", "SSE3", "SSE3S", "SSE41", "SSE42", "AVX", "AVX2", "AVX512", "NEON", "WASM_SIMD128"};
 	LOG_VERBOSE << "Hardware configuration: " << endl
 		<< " Number of threads: " << params.n_threads << endl
 		<< " Instruction set: " << instr_names[(int)instruction_set] << endl << endl;
@@ -514,6 +597,7 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 	GuideTree tree;
 	std::vector<CSequence*> mapped_seqs(sequences.size());
 
+	
 	// store distance matrix
 	if (params.export_distances) {
 		LOG_VERBOSE << "Calculating distances and storing in: " << params.output_file_name;
@@ -527,12 +611,16 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 	} 
 	else {
 
+		LOG_NORMAL 
+			<< std::left << setw(20) << "sorting seqs" 
+			<< std::right << setw(10) << "0%";
 		timers[TIMER_SORTING].StartTimer();
-		LOG_VERBOSE << "Sorting sequences...";
 		sortAndExtendSequences(sequences);
 		std::transform(sequences.begin(), sequences.end(), mapped_seqs.begin(), [](CSequence& s) { return &s; });
 		timers[TIMER_SORTING].StopTimer();
-		LOG_VERBOSE << " [OK]" << endl;
+		LOG_NORMAL << REV(10)
+			<< setw(10) << "OK" 
+			<< setw(15) << fixed << setprecision(3) << timers[TIMER_SORTING].GetElapsedTime() << endl;
 
 		std::vector<int> original2mapped(sequences.size());
 		std::iota(original2mapped.begin(), original2mapped.end(), 0);
@@ -540,10 +628,18 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 		// remove duplicates
 		int dups = 0;
 		if (!params.keepDuplicates) {
-			LOG_VERBOSE << "Duplicate removal... ";
+
+			LOG_NORMAL 
+				<< std::left << setw(20) << "removing duplicates"
+				<< std::right << setw(10) << "0%";
+			
+			timers[TIMER_DUPLICATE_REMOVAL].StartTimer();
 			removeDuplicates(mapped_seqs, original2mapped);
-			dups = sequences.size() - mapped_seqs.size();
-			LOG_VERBOSE << mapped_seqs.size() << "/" << sequences.size() << " sequences retained." << endl;
+			timers[TIMER_DUPLICATE_REMOVAL].StopTimer();
+			LOG_NORMAL << REV(10)	
+				<< setw(10) << "OK"
+				<< setw(15) << fixed << setprecision(3) << timers[TIMER_DUPLICATE_REMOVAL].GetElapsedTime()
+				<< TAB << "#seqs kept: " << mapped_seqs.size() << endl;
 		}
 
 		// only one unique sequence - move input to output end exit
@@ -555,34 +651,59 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 			return true;
 		}
 
+		
+		int progress_precision = (mapped_seqs.size() < 1'000) ? 0 : ((mapped_seqs.size() < 10'000) ? 1 : (mapped_seqs.size() < 100'000) ? 2 : 3);
+
+		timers[TIMER_TREE_BUILD].StartTimer();
+		
 		// store mappings and temporarily reset numerical identifiers (to make medoid trees work)
 		for (int i = 0; i < (int)mapped_seqs.size(); ++i) {
 			mapped_seqs[i]->sequence_no = i;
 		}
-		
-		timers[TIMER_TREE_BUILD].StartTimer();
+
+		string config;
 		if (params.gt_method == GT::imported) {
-			LOG_VERBOSE << "Importing guide tree from: " << params.guide_tree_in_file;
+			LOG_NORMAL 
+				<< std::left << setw(20) << "importing guide tree"
+				<< std::right << setw(10) << "0%";
 			tree.loadNewick(params.guide_tree_in_file, sequences);
 			tree.toUnique(original2mapped, (int)mapped_seqs.size());
+
+			config = " (input: " + params.guide_tree_in_file + ")";
 		}
 		else {
 			std::shared_ptr<AbstractTreeGenerator> gen = createTreeGenerator(params);
-			LOG_VERBOSE << "Computing guide tree...";
+			LOG_NORMAL
+				<< std::left << setw(20) << "computing guide tree"
+				<< std::right << setw(10) << "0%";
+			UniversalProgress progress(progress_precision, 10, UniversalProgress::Stage::Tree);
+
+			gen->setProgressReporter(&progress);
 			(*gen)(mapped_seqs, tree.raw());
+
+			config = " (algo: " + GT::toString(params.gt_method) + ", medoid: " + (params.gt_heuristic == GT::ClusterTree ? "true" : "false") + ")";
 		}
 		shrinkSequences(sequences);
-		LOG_VERBOSE << " [OK]" << endl;
 		timers[TIMER_TREE_BUILD].StopTimer();
 
+		LOG_NORMAL << REV(10)
+			<< setw(10) << "OK"
+			<< setw(15) << fixed << setprecision(3) << timers[TIMER_TREE_BUILD].GetElapsedTime()
+			<< TAB << "#nodes: " << tree.raw().size() << config << endl;
+
+	
 		if (params.export_tree) {
 			// store guide tree in Newick format...
 			timers[TIMER_TREE_STORE].StartTimer();
-			LOG_VERBOSE << "Storing guide tree in: " << params.output_file_name;
+			LOG_NORMAL << std::right << setw(20) << "saving tree";
 			tree.fromUnique(original2mapped);
 			tree.saveNewick(params.output_file_name, sequences);
-			LOG_VERBOSE << " [OK]" << endl;
 			timers[TIMER_TREE_STORE].StopTimer();
+			LOG_NORMAL
+				<< setw(10) << "OK"
+				<< setw(15) << fixed << setprecision(3) << timers[TIMER_TREE_STORE].GetElapsedTime()
+				<< TAB << "#bytes: " << std::filesystem::file_size(params.output_file_name) << " (output: " << params.output_file_name << ")" << endl;
+
 		}
 		else {
 			// ... or perform an alignment
@@ -602,21 +723,36 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 			std::vector<CSequence>().swap(sequences); 
 			std::vector<CSequence*>().swap(mapped_seqs);
 
-			timers[TIMER_ALIGNMENT].StartTimer();
-			LOG_VERBOSE << "Computing alignment...";
-			final_profile = ComputeAlignment(mapped_gapped_seqs, tree.raw());
-			if (!final_profile) {
-				return false;
+			{
+				LOG_NORMAL
+					<< std::left << setw(20) << "alignment"
+					<< std::right << setw(10) << "0%";
+				
+				UniversalProgress progress(progress_precision, 10, UniversalProgress::Stage::Alignment);	
+				timers[TIMER_ALIGNMENT].StartTimer();
+			
+				final_profile = ComputeAlignment(mapped_gapped_seqs, tree.raw(), &progress);
+				if (!final_profile) {
+					return false;
+				}
+				timers[TIMER_ALIGNMENT].StopTimer();
+				LOG_NORMAL << REV(10)
+					<< setw(10) << "OK"
+					<< setw(15) << setprecision(3) << timers[TIMER_ALIGNMENT].GetElapsedTime()
+					<< TAB << "#columns: " << final_profile->width << endl;
 			}
-			LOG_VERBOSE << "[OK]" << endl;
-			timers[TIMER_ALIGNMENT].StopTimer();
 
-			timers[TIMER_REFINMENT].StartTimer();
-			LOG_VERBOSE << "Computing refinement...";
-			if (!RefineAlignment(final_profile, params.n_threads))
-				return false;
-			LOG_VERBOSE << "[OK]" << endl;
-			timers[TIMER_REFINMENT].StopTimer();
+			{
+				UniversalProgress progress(1, 10, UniversalProgress::Stage::Refinement);
+
+				timers[TIMER_REFINMENT].StartTimer();
+				bool refined = RefineAlignment(final_profile, params.n_threads, &progress);
+				timers[TIMER_REFINMENT].StopTimer();
+				
+				if (refined) {
+					LOG_NORMAL << " OK (" << setprecision(3) << timers[TIMER_REFINMENT].GetElapsedTime() << "s)" << endl;
+				}                                      		
+			}
 
 			if (final_profile->Size() != mapped_gapped_seqs.size()) {
 				throw std::runtime_error("Error: incomplete guide tree - report a bug");
@@ -674,11 +810,20 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 // *******************************************************************
 bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>& p2) {
 
+	if (atp == nullptr)
+	{
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+		atp = new refresh::threads::active_thread_pool<>(0, params.n_threads, std::chrono::milliseconds(2), [this](std::function<void()> f) { return this->atp_thread_affinity_group.new_thread(std::move(f)); });
+#else
+		atp = new refresh::threads::active_thread_pool<>(params.n_threads, params.n_threads);
+#endif
+	}
+
 	CProfile prof_1 = CProfile(&params);
 	CProfile prof_2 = CProfile(&params);
 
 	timers[TIMER_ALIGNMENT].StartTimer();
-	LOG_VERBOSE << "Computing alignment...";
+	LOG_VERBOSE << "Alignment...";
 
 	for (const auto& gs: p1) {
 		prof_1.AppendRawSequence(gs);
@@ -690,11 +835,9 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 	prof_1.CalculateCountersScores();
 	prof_2.CalculateCountersScores();
 	
-	uint32_t no_rows_per_box = 4;
+	refresh::threads::active_thread_pool<> atp(1, 1);
 
-	refresh::active_thread_pool_v2 atp(1, 1);
-
-	final_profile = new CProfile(&prof_1, &prof_2, &params, 1, no_rows_per_box, &atp);
+	final_profile = new CProfile(&prof_1, &prof_2, &params, 1, &atp);
 	if (!final_profile) {
 		return false;
 	}
@@ -703,8 +846,8 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 
 
 	timers[TIMER_REFINMENT].StartTimer();
-	LOG_VERBOSE << "Computing refinement...";
-	if (!RefineAlignment(final_profile, 1))
+	LOG_VERBOSE << "Refinement...";
+	if (!RefineAlignment(final_profile, 1, nullptr))
 		return false;
 	LOG_VERBOSE << "[OK]" << endl;
 	timers[TIMER_REFINMENT].StopTimer();

@@ -3,7 +3,6 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #include "../core/profile.h"
@@ -35,7 +34,7 @@ CProfile::CProfile(CParams *_params) : cumulate_gap_inserts(false), no_cumulated
 
 // ****************************************************************************
 // Construct empty profile
-CProfile::CProfile(CParams *_params, refresh::active_thread_pool_v2* atp) : cumulate_gap_inserts(false), no_cumulated_gap_inserts(0), width(0), total_score(0), atp(atp)
+CProfile::CProfile(CParams *_params, refresh::threads::active_thread_pool<>* atp) : atp(atp), cumulate_gap_inserts(false), no_cumulated_gap_inserts(0), width(0), total_score(0)
 {
 	params = _params;
 }
@@ -66,12 +65,12 @@ CProfile::CProfile(const CProfile &profile)
 }
 
 // ****************************************************************************
-CProfile::CProfile(CProfile *profile1, CProfile *profile2, CParams *_params, uint32_t no_threads, uint32_t no_rows_per_box, refresh::active_thread_pool_v2* atp) : 
-	cumulate_gap_inserts(false), no_cumulated_gap_inserts(0), width(0), total_score(0), atp(atp)
+CProfile::CProfile(CProfile *profile1, CProfile *profile2, CParams *_params, uint32_t no_threads, refresh::threads::active_thread_pool<>* atp) : 
+	atp(atp), cumulate_gap_inserts(false), no_cumulated_gap_inserts(0), width(0), total_score(0)
 {
 	params = _params;
 
-	Align(profile1, profile2, no_threads, no_rows_per_box);
+	Align(profile1, profile2, no_threads);
 }
 
 // ****************************************************************************
@@ -200,11 +199,11 @@ void CProfile::CalculateScores()
 
 		for(symbol_t sym = 0; sym < NO_AMINOACIDS; ++sym)
 		{
-			size_t n_sym = counters_col[sym];
+			size_t n_sym = counters_col[(uint8_t) sym];
 
 			if(n_sym)
 			{
-				scores.add_column_part_mult(i, NO_AMINOACIDS, params->score_matrix[sym], n_sym);
+				scores.add_column_part_mult(i, NO_AMINOACIDS, params->score_matrix[(uint8_t) sym], n_sym);
 				tot_n_sym += n_sym;
 			}
 		}
@@ -241,7 +240,7 @@ void CProfile::CalculateCountersScores()
 
 // ****************************************************************************
 // Perform alignment of two profiles
-void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads, uint32_t no_rows_per_box, vector<int> *column_mapping1, vector<int> *column_mapping2)
+void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads, vector<int> *column_mapping1, vector<int> *column_mapping2)
 {
 	if(profile1->data.size() == 0 || profile2->data.size() == 0)
 	{
@@ -259,7 +258,7 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 	{
 #ifdef USE_PAR_SEQ_PROF
 		if (no_threads > 1)
-			ParAlignSeqProf(profile1, profile2, no_threads, no_rows_per_box);
+			ParAlignSeqProf(profile1, profile2, no_threads);
 		else
 			AlignSeqProf(profile1, profile2, column_mapping1, column_mapping2);
 #else
@@ -270,7 +269,7 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 	{
 #ifdef USE_PAR_SEQ_PROF
 		if (no_threads > 1)
-			ParAlignSeqProf(profile2, profile1, no_threads, no_rows_per_box);
+			ParAlignSeqProf(profile2, profile1, no_threads);
 		else
 			AlignSeqProf(profile2, profile1, column_mapping2, column_mapping1);
 #else
@@ -283,14 +282,14 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 		if (profile1->counters.get_num_of_non_zeros() * profile2->width < profile2->counters.get_num_of_non_zeros() * profile1->width)
 		{
 			if (no_threads > 1)
-				ParAlignProfProf(profile1, profile2, no_threads, no_rows_per_box);
+				ParAlignProfProf(profile1, profile2, no_threads);
 			else
 				AlignProfProf(profile1, profile2, column_mapping1, column_mapping2);
 		}
 		else
 		{
 			if (no_threads > 1)
-				ParAlignProfProf(profile2, profile1, no_threads, no_rows_per_box);
+				ParAlignProfProf(profile2, profile1, no_threads);
 			else
 				AlignProfProf(profile2, profile1, column_mapping2, column_mapping1);
 		}
@@ -791,7 +790,7 @@ void CProfile::ConstructProfile(CProfile *profile1, CProfile *profile2, CDPMatri
 
 	if (width > 1024 && no_threads > 1)
 	{
-		refresh::active_thread_pool_v2::pool_state_t atp_state;
+		refresh::threads::active_thread_pool<>::pool_state_t atp_state;
 
 //		auto fut = async([&] {
 		atp->launch([&] {
@@ -883,10 +882,12 @@ void CProfile::ConstructProfile(CProfile *profile1, CProfile *profile2, CDPMatri
 			n_gap_open = n_gap_ext = n_gap_term_open = n_gap_term_ext = 0;
 
 			if (prev_dir == dir)		// inside a gap
-				SolveGapsProblemWhenContinuing(i, prof1_width, prof1_size, n_gap_to_transfer1, n_gap_term_to_transfer1, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext, n_gap_open_at_left1, n_gap_ext_at_left1, n_gap_term_open_at_left1, n_gap_term_ext_at_left1);
+				SolveGapsProblemWhenContinuing(i, prof1_width, prof1_size, 
+					n_gap_to_transfer1, n_gap_term_to_transfer1, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext, n_gap_open_at_left1, n_gap_ext_at_left1, n_gap_term_open_at_left1, n_gap_term_ext_at_left1);
 			
 			else //if (prev_dir != dir)							// start of a gap
-				SolveGapsProblemWhenStarting(i, prof1_width, prof1_size, profile1, n_gap_to_transfer1, n_gap_term_to_transfer1, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext);
+				SolveGapsProblemWhenStarting(i, prof1_width, prof1_size, profile1, 
+					n_gap_to_transfer1, n_gap_term_to_transfer1, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext);
 			
 			//the following information is to be used when extending the sequence of gaps.
 			//It is then the need to trace what has been inserted in the previous step.
@@ -931,10 +932,12 @@ void CProfile::ConstructProfile(CProfile *profile1, CProfile *profile2, CDPMatri
 			n_gap_open = n_gap_ext = n_gap_term_open = n_gap_term_ext = 0;
 
 			if (prev_dir == dir)		// inside a gap
-				SolveGapsProblemWhenContinuing(j, prof2_width, prof2_size, n_gap_to_transfer2, n_gap_term_to_transfer2, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext, n_gap_open_at_left2, n_gap_ext_at_left2, n_gap_term_open_at_left2, n_gap_term_ext_at_left2);
+				SolveGapsProblemWhenContinuing(j, prof2_width, prof2_size, 
+					n_gap_to_transfer2, n_gap_term_to_transfer2, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext, n_gap_open_at_left2, n_gap_ext_at_left2, n_gap_term_open_at_left2, n_gap_term_ext_at_left2);
 
 			else //if (prev_dir != dir)							// start of a gap
-				SolveGapsProblemWhenStarting(j, prof2_width, prof2_size, profile2, n_gap_to_transfer2, n_gap_term_to_transfer2, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext);
+				SolveGapsProblemWhenStarting(j, prof2_width, prof2_size, profile2, 
+					n_gap_to_transfer2, n_gap_term_to_transfer2, n_gap_open, n_gap_ext, n_gap_term_open, n_gap_term_ext);
 
 			//the following information is to be used when extending the sequence of gaps.
 			//It is then the need to trace what has been inserted in the previous step.
@@ -989,7 +992,7 @@ void CProfile::ConstructProfile(CProfile *profile1, CProfile *profile2, CDPMatri
 	data.insert(data.end(), profile1->data.begin(), profile1->data.end());
 	data.insert(data.end(), profile2->data.begin(), profile2->data.end());*/
 
-	data = move(profile2->data);
+	data = std::move(profile2->data);
 	data.insert(data.end(), profile1->data.begin(), profile1->data.end());
 
 	profile1->data.clear();
@@ -1017,13 +1020,6 @@ void CProfile::InsertGaps(size_t prof_col_id, CProfile *profile, size_t col_id,
 	if(!cumulate_gap_inserts)
 	{
 		size_t col_id_fix = col_id + 1 - no_cumulated_gap_inserts;
-
-/*		if(no_cumulated_gap_inserts > 1)
-			for(size_t i = 0; i < num; ++i)
-				profile->data[i]->InsertGaps(col_id_fix, no_cumulated_gap_inserts);
-		else
-			for(size_t i = 0; i < num; ++i)
-				profile->data[i]->InsertGap(col_id_fix);*/
 
 		v_gaps_prof.emplace_back(col_id_fix, no_cumulated_gap_inserts);
 
@@ -1066,28 +1062,25 @@ void CProfile::FinalizeGaps(CProfile* profile, vector<pair<uint32_t, uint32_t>>&
 		}
 		else
 		{
-			refresh::active_thread_pool_v2::pool_state_t atp_state;
+			refresh::threads::active_thread_pool<>::pool_state_t atp_state;
 
-//			vector<future<void>> v_fut;
-			for (uint32_t i = 0; i < no_threads; ++i)
-			{
-//				v_fut.emplace_back(async([&,i] {
-				atp->launch([&,i] {
-					uint32_t i_min = i * num / no_threads;
-					uint32_t i_max = (i+1) * num / no_threads;
+			auto job = [&](uint32_t i) {
+				uint32_t i_min = i * num / no_threads;
+				uint32_t i_max = (i + 1) * num / no_threads;
 
-					for (uint32_t i = i_min; i < i_max; ++i)
-						for (auto& x : v_gaps_prof)
-							if (x.second == 1)
-								profile->data[i]->InsertGap(x.first);
-							else
-								profile->data[i]->InsertGaps(x.first, x.second);
+				for (uint32_t i = i_min; i < i_max; ++i)
+					for (auto& x : v_gaps_prof)
+						if (x.second == 1)
+							profile->data[i]->InsertGap(x.first);
+						else
+							profile->data[i]->InsertGaps(x.first, x.second);
+				};
 
-					}, &atp_state);
-			}
+			for (uint32_t i = 0; i < no_threads - 1; ++i)
+				atp->launch([&, i] { job(i); }, &atp_state);
 
-//			for (auto& f : v_fut)
-//				f.wait();
+			job(no_threads - 1);
+
 			atp_state.busy_wait();
 		}
 	}
@@ -1142,7 +1135,6 @@ void CProfile::SolveGapsProblemWhenContinuing(size_t source_col_id, size_t prof_
 		n_gap_open = (counter_t) prof_size - n_gap_ext - n_gap_term_ext;
 #endif
 	}
-
 }
 
 // ****************************************************************************
@@ -1238,7 +1230,7 @@ void CProfile::DP_SolveGapsProblemWhenStarting(size_t source_col_id, size_t prof
 
 #ifndef NO_GAP_CORRECTION
 		counter_t *source_col = profile->counters.get_column(source_col_id);
-		counter_t cnt = source_col[GAP_TERM_OPEN] + source_col[GAP_TERM_EXT];
+		counter_t cnt = source_col[(uint8_t) (GAP_TERM_OPEN)] + source_col[(uint8_t) (GAP_TERM_EXT)];
 		n_gap_term_ext = cnt;
 
 		n_gap_term_open += (counter_t) (prof_size - cnt);
@@ -1257,16 +1249,16 @@ void CProfile::DP_SolveGapsProblemWhenStarting(size_t source_col_id, size_t prof
 		counter_t *source_col = profile->counters.get_column(source_col_id);
 
 		//the number of n_gap_term_ext corresponds to GAP_TERM_OPEN in the left column,  
-		n_gap_term_ext += source_col[GAP_TERM_OPEN];
+		n_gap_term_ext += source_col[(uint8_t) (GAP_TERM_OPEN)];
 
 		//the number of n_gap_term_ext corresponds to GAP_TERM_EXT in the left column,
-		n_gap_term_ext += source_col[GAP_TERM_EXT];
+		n_gap_term_ext += source_col[(uint8_t) (GAP_TERM_EXT)];
 
 		//the number of n_gap_ext corresponds to GAP_OPEN in the left column, 
-		n_gap_ext = source_col[GAP_OPEN];
+		n_gap_ext = source_col[(uint8_t) (GAP_OPEN)];
 
 		//the number of n_gap_ext corresponds to GAP_EXT in the left column,
-		n_gap_ext += source_col[GAP_EXT];
+		n_gap_ext += source_col[(uint8_t) (GAP_EXT)];
 
 		//gap_open is to be inserted into the rest of sequences :)
 		n_gap_open = (counter_t) prof_size - n_gap_ext - n_gap_term_open - n_gap_term_ext;
@@ -1301,10 +1293,10 @@ void CProfile::DP_SolveGapsProblemWhenContinuing(size_t source_col_id, size_t pr
 		counter_t *source_col = profile->counters.get_column(source_col_id);
 
 		//the number of n_gap_term_ext corresponds to the number of GAP_TERM_OPEN in the column on the left, 
-		n_gap_term_ext += source_col[GAP_TERM_OPEN];
+		n_gap_term_ext += source_col[(uint8_t) (GAP_TERM_OPEN)];
 
 		//the number of n_gap_term_ext corresponds to the number of GAP_TERM_EXT in the column on the left,
-		n_gap_term_ext += source_col[GAP_TERM_EXT];
+		n_gap_term_ext += source_col[(uint8_t) (GAP_TERM_EXT)];
 
 		n_gap_ext = (counter_t) prof_size - n_gap_term_ext;
 #else
@@ -1392,19 +1384,19 @@ score_t CProfile::CalculateTotalScore(void)
 
 		for(symbol_t c1 = 0; c1 < NO_AMINOACIDS; ++c1)
 		{
-			auto cnt_c1 = counters_col[c1];
+			auto cnt_c1 = counters_col[(uint8_t) c1];
 
 			if (cnt_c1)
 			{
 				for (symbol_t c2 = c1 + 1; c2 < NO_AMINOACIDS; ++c2)
-					if(counters_col[c2])
-						score += score_matrix[c1][c2] * cnt_c1 * counters_col[c2];
-				score += score_matrix[c1][c1] * cnt_c1 * (cnt_c1 - 1) / 2;
+					if(counters_col[(uint8_t) c2])
+						score += score_matrix[(uint8_t) c1][(uint8_t) c2] * cnt_c1 * counters_col[(uint8_t) c2];
+				score += score_matrix[(uint8_t) c1][(uint8_t) c1] * cnt_c1 * (cnt_c1 - 1) / 2;
 			}
 		}
 
-		int64_t n_gaps = counters_col[GAP_OPEN] + counters_col[GAP_EXT];
-		int64_t n_gaps_term = counters_col[GAP_TERM_OPEN] + counters_col[GAP_TERM_EXT];
+		int64_t n_gaps = counters_col[(uint8_t) (GAP_OPEN)] + counters_col[(uint8_t) (GAP_EXT)];
+		int64_t n_gaps_term = counters_col[(uint8_t) (GAP_TERM_OPEN)] + counters_col[(uint8_t) (GAP_TERM_EXT)];
 		int64_t n_symbols = data.size() - n_gaps - n_gaps_term;
 		n_gap_ext      += n_symbols * n_gaps;
 		n_gap_term_ext += n_symbols * n_gaps_term;
@@ -1551,4 +1543,3 @@ void CProfile::Swap(CProfile &profile)
 	swap(width, profile.width);
 	swap(total_score, profile.total_score);
 }
-

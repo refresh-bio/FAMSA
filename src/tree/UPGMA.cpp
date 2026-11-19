@@ -7,19 +7,20 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 Note: The file contains code for the UPGMA method (of high memory consumption)
 These functions was borrowed and adpoted from MUSCLE 3.8.1551 by Robert Edgar
 The time and memory consumption is O(k^2)
-
 */
+
 #include "UPGMA.h"
 #include "AbstractTreeGenerator.hpp"
 
-#include "../lcs/lcsbp.h"
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+#include <refresh/thread_affinity/lib/thread_affinity.h>
+#endif
 
 #include <thread>
 #include <algorithm>
 #include <fstream>
 
 using namespace std;
-
 
 // general average
 template <class T, bool is_modified>
@@ -32,7 +33,6 @@ template <class T>
 struct Average<T, true> {
 	T operator()(T x, T y) const { return 0.05f * (x + y) + 0.9f * std::min(x, y); }
 };
-
 
 // *******************************************************************
 template <Distance _distance>
@@ -54,10 +54,10 @@ void UPGMA<_distance>::run(std::vector<CSequence*>& sequences, tree_structure& t
 template <Distance _distance>
 void UPGMA<_distance>::runPartial(std::vector<CSequence*>& sequences, tree_structure& tree) {
 	UPGMA_dist_t* distances = TriangleMatrix::allocate<UPGMA_dist_t>(sequences.size());
-	CLCSBP lcsbp(instruction_set);
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
 	Transform< UPGMA_dist_t, _distance> transform;
-	calculateDistanceMatrix<CSequence*, UPGMA_dist_t, decltype(transform)>(transform, sequences.data(), sequences.size(), distances, lcsbp);
+	calculateDistanceMatrix<CSequence*, UPGMA_dist_t, decltype(transform)>(transform, sequences.data(), sequences.size(), distances, my_lcs.get());
 	
 	if (is_modified) {
 		computeTree<true>(distances, sequences.size(), tree);
@@ -69,7 +69,6 @@ void UPGMA<_distance>::runPartial(std::vector<CSequence*>& sequences, tree_struc
 	delete[] distances;
 }
 
-
 // *******************************************************************
 template <Distance _distance>
 void UPGMA<_distance>::computeDistances(std::vector<CSequence*>& sequences, UPGMA_dist_t *dist_matrix)
@@ -77,16 +76,27 @@ void UPGMA<_distance>::computeDistances(std::vector<CSequence*>& sequences, UPGM
 	size_t n_seq = sequences.size();
 
 	CUPGMAQueue slq(&sequences, n_seq, dist_matrix);
-	vector<thread *> workers(n_threads, nullptr);
+	vector<thread> workers;
+	
+	workers.reserve(n_threads);					// hwloc is used here
+
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+	auto ta_group = refresh::thread_affinity_group(refresh::thread_affinity_group::core_preference::prefer_performance, refresh::thread_affinity_group::debug_level::none);
+#endif
 
 	// Calculation of similarities is made in working threads
 	for (int i = 0; i < n_threads; ++i)
-		workers[i] = new thread([&] {
-		CLCSBP lcsbp(instruction_set);
+#if not (defined(__EMSCRIPTEN__) || defined(__wasi__))
+		workers.push_back(ta_group.new_thread([&, i] {
+#else
+		workers.push_back(thread([&, i] {
+#endif
 		int row_id;
 		vector<CSequence*> *sequences;
 		UPGMA_dist_t *dist_row;
 		Transform< UPGMA_dist_t, _distance> transform;
+
+		auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
 		while (slq.GetTask(row_id, sequences, dist_row))
 		{
@@ -96,15 +106,13 @@ void UPGMA<_distance>::computeDistances(std::vector<CSequence*>& sequences, UPGM
 				sequences->data(),
 				row_id,
 				dist_row,
-				lcsbp);
+				my_lcs.get());
 		}
-	});
+	}));
 
-	for (auto p : workers)
-	{
-		p->join();
-		delete p;
-	}
+	for (auto &p : workers)
+		p.join();
+
 	workers.clear();
 }
 

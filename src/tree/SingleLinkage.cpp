@@ -8,7 +8,6 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include "SingleLinkage.h"
 #include "AbstractTreeGenerator.hpp"
 #include "SingleLinkageQueue.h"
-#include "../lcs/lcsbp.h"
 #include "../utils/log.h"
 
 #include <algorithm>
@@ -40,20 +39,21 @@ void SingleLinkage<_distance>::run(std::vector<CSequence*>& sequences, tree_stru
 	vector<slink_dist_t> *dist_vector;
 
 	CSingleLinkageQueue<slink_dist_t> slq(&sequences, n_seq, n_threads * 8);
-	vector<thread *> workers(n_threads, nullptr);
+	vector<thread *> workers(n_threads, nullptr);		// TODO: use hwloc
 
 	mutex mtx;
 
 	// Calculation of similarities is made in working threads
 	for (int i = 0; i < n_threads; ++i)
 		workers[i] = new thread([&] {
-		CLCSBP lcsbp(instruction_set);
 		int row_id;
 		vector<CSequence*> *sequences;
 		vector<slink_dist_t> *dist_vector;
 		Transform<double, _distance> transform;
 
 		vector<double> loc_dist_vector;
+
+		auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
 		while (slq.GetTask(row_id, sequences, dist_vector))
 		{
@@ -65,7 +65,7 @@ void SingleLinkage<_distance>::run(std::vector<CSequence*>& sequences, tree_stru
 				sequences->data(),
 				row_id,
 				loc_dist_vector.data(),
-				lcsbp);
+				my_lcs.get());
 
 #ifdef SLINK_HANDLE_TIES
 			for (size_t i = 0; i < loc_dist_vector.size(); ++i)
@@ -90,11 +90,6 @@ void SingleLinkage<_distance>::run(std::vector<CSequence*>& sequences, tree_stru
 #else
 		lambda[i] = std::numeric_limits<double>::max();
 #endif
-
-		if (i % (100) == 0) {
-			LOG_DEBUG << "Computing guide tree - " << fixed << setprecision(1)
-				<< 100.0 * ((double)i * (i + 1) / 2) / ((double)n_seq * (n_seq + 1) / 2) << "%    (" << i << " of " << n_seq << ")  \r";
-		}
 
 		slq.GetSolution(i, dist_vector);
 
@@ -161,8 +156,6 @@ void SingleLinkage<_distance>::run(std::vector<CSequence*>& sequences, tree_stru
 	}
 	workers.clear();
 
-	LOG_DEBUG << "Computing guide tree - 100.0%                                        \r";
-
 	vector<int> elements(n_seq - 1);
 	for (int i = 0; i < n_seq - 1; ++i)
 		elements[i] = i;
@@ -205,7 +198,7 @@ void SingleLinkage<_distance>::runPartial(std::vector<CSequence*>& sequences, tr
 	
 	Transform<double, _distance> transform;
 
-	CLCSBP lcsbp(instruction_set);
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
 	// Single linkage algorithm is here
 	for (int i = 0; i < n_seq; ++i)
@@ -229,7 +222,7 @@ void SingleLinkage<_distance>::runPartial(std::vector<CSequence*>& sequences, tr
 			sequences.data(),
 			i,
 			loc_dist_vector.data(),
-			lcsbp);
+			my_lcs.get());
 
 #ifdef SLINK_HANDLE_TIES
 		for (int j = 0; j < (int) loc_dist_vector.size(); ++j)

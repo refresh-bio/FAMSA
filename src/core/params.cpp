@@ -5,14 +5,14 @@ The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 
 */
+
 #include "params.h"
 #include "../utils/log.h"
 
-#if defined(SIMD_SSE2) || defined(SIMD_AVX) || defined(SIMD_AVX2) || defined(SIMD_AVX512)
-#include "../utils/cpuid.h"
-#endif
+#include "../core/vec_oper.hpp"
 
 #include <thread>
+#include <numeric>
 
 //****************************************************************************
 //
@@ -28,35 +28,7 @@ CParams::CParams() {
 	gap_term_open = (score_t)round(-cost_cast_factor * gap_term_open_base);
 	gap_term_ext = (score_t)round(-cost_cast_factor * gap_term_ext_base);
 #endif
-
-	// verify instruction sets
-#if defined(SIMD_AVX) || defined(SIMD_AVX2) || defined(SIMD_AVX512)
-	if ((CPUID(1).ECX() >> 28) & 1)
-	{
-		instruction_set = instruction_set_t::avx;
-	}
-#endif
-
-#if defined(SIMD_AVX2) || defined(SIMD_AVX512)
-	if ((CPUID(7).EBX() >> 5) & 1)
-	{
-		instruction_set = instruction_set_t::avx2;
-	}
-#endif
-
-#if defined(SIMD_AVX512)
-	if (((CPUID(7).EBX() >> 16) & 3) == 3)	// bit 16 (AVX512f) and 17 (AVX512dq) set 
-	{
-		uint64_t xcr0 = _xgetbv(0);
-		if((xcr0 & 0xE0) == 0xE0)
-			instruction_set = instruction_set_t::avx512;
-	}
-#endif
-
-#if defined(SIMD_NEON)
-	instruction_set = instruction_set_t::neon;
-#endif
-};
+}
 
 //****************************************************************************
 // Show command-line parameters
@@ -111,21 +83,26 @@ void CParams::show_usage(bool expert)
 	if (expert) {
 		LOG_NORMAL << "Advanced options:\n"
 			<< "  -r <value> - no. of refinement iterations (default: " << n_refinements << ")\n"
-			<< "  -sm <MIQS | PFASUM31 | PFASUM43 | PFASUM60> - scoring matrix (default: " << ScoringMatrices::toString(matrix_type) << ")\n"
+			<< "  -sm <MIQS | PFASUM31 | PFASUM43 | PFASUM60 | PFASUM31X | PFASUM43X | PFASUM60X> - scoring matrix (default: " << ScoringMatrices::toString(matrix_type) << ")\n"
 			<< "  -go <value> - gap open cost (default: " << gap_open << ")\n"
 			<< "  -ge <value> - gap extension cost (default: " << gap_ext << ")\n"
 			<< "  -tgo <value> - terminal gap open cost (default: " << gap_term_open << ")\n"
 			<< "  -tge <value> - terminal gap extenstion cost (default: " << gap_term_ext << ")\n"
 
 			<< "  -dist <measure> - pairwise distance measure:\n"
-			<< "      * indel_div_lcs (default)\n"
-			<< "      * indel075_div_lcs\n\n"
+			<< "      * indel_div_lcs\n"
+			<< "      * indel075_div_lcs (default)\n\n"
 
 			<< "  -gsd <value> - gap cost scaller div-term (default: " << scaler_div << ")\n"
 			<< "  -gsl <value> - gap cost scaller log-term (default: " << scaler_log << ")\n"
 			<< "  -dgr - disable gap cost rescaling (default: enabled)\n"
 			<< "  -dgo - disable gap optimization (default: enabled)\n"
-			<< "  -dsp - disable sum of pairs optimization during refinement (default: enabled)\n\n";
+			<< "  -dsp - disable sum of pairs optimization during refinement (default: enabled)\n\n"
+			<< "  -gt_thr_L3 <value> - override the automatic thread-affinity policy for the\n"
+			<< "      guide tree computation with a sequence-count threshold (default: chosen\n"
+			<< "      automatically from the detected CPU cache topology)\n\n"
+			<< "  -simd_level <none | sse | avx | avx2 | avx512 | neon> - override the automatic SIMD instruction set selection (default: chosen automatically from the detected CPU capabilities)\n\n";
+
 
 
 #ifdef DEVELOPER_MODE
@@ -134,7 +111,6 @@ void CParams::show_usage(bool expert)
 #endif
 		LOG_NORMAL << endl;
 	}
-	
 }
 
 // ****************************************************************************
@@ -167,7 +143,11 @@ bool CParams::parse(int argc, char** argv, bool& showExpert)
 	findOption(params, "-r", n_refinements);
 	findOption(params, "-rt", thr_refinement);
 	findOption(params, "-ri", thr_internal_refinement);
+
+	gt_thr_L3_explicit = findOption(params, "-gt_thr_L3", gt_thr_L3);
 	
+	findOption(params, "-simd_level", simd_level_str) ? simd_level_str : "auto";
+
 	string aux;
 	if (findOption(params, "-refine_mode", aux)) {
 		refinement_mode = Refinement::fromString(aux);
@@ -291,6 +271,16 @@ bool CParams::parse(int argc, char** argv, bool& showExpert)
 	gap_term_ext = (score_t)round(-cost_cast_factor * gap_term_ext_base);
 #endif
 
+#if 0
+	// Just for debugging
+	auto sm = ScoringMatrices::get_matrix(ScoringMatrices::matrix_type_t::PFASUM43X);
+
+	string s = "ARNDCQEGHILKMFPSTWYVBZX*\n";
+
+	for(size_t i = 0; i < 23; ++i)
+		cout << s[i] << " : " << sm[i][22] << endl;
+#endif
+
 	// adjust automatically
 	if (n_threads == 0) {
 		n_threads = std::thread::hardware_concurrency() / 2;
@@ -299,6 +289,59 @@ bool CParams::parse(int argc, char** argv, bool& showExpert)
 			n_threads = 1;
 		}
 	}
+
+	refresh::cpu_feature_mask features;
+
+	if (simd_level_str == "auto")
+		;
+	else if (simd_level_str == "none")
+		;
+	else if (simd_level_str == "sse")
+		features.set(refresh::cpu_feature::SSE4_2);
+	else if (simd_level_str == "avx") {
+		features.set(refresh::cpu_feature::AVX);
+	}
+	else if (simd_level_str == "avx2") {
+		features.set(refresh::cpu_feature::AVX2);
+	}
+	else if (simd_level_str == "avx512") {
+		features.set(refresh::cpu_feature::AVX512F);
+		features.set(refresh::cpu_feature::AVX512BW);
+	}
+	else if (simd_level_str == "neon") {
+		features.set(refresh::cpu_feature::NEON);
+	}
+	else {
+		LOG_NORMAL << "Unknown SIMD level: " << simd_level_str << endl;
+		return false;
+	}
+
+	if (simd_level_str != "auto")
+		SIMDFunctions::instance().select_features(features);
+
+	using refresh::cpu_feature;
+
+	auto cpu = SIMDFunctions::instance().active_features();
+
+#if defined(__x86_64__) || defined(_M_X64)
+	if (cpu.has_all(refresh::make_mask(cpu_feature::AVX512F, cpu_feature::AVX512BW)))
+		instruction_set = instruction_set_t::avx512;
+	else if (cpu.has_all(refresh::make_mask(cpu_feature::AVX2)))
+		instruction_set = instruction_set_t::avx2;
+	else if (cpu.has_all(refresh::make_mask(cpu_feature::AVX)))
+		instruction_set = instruction_set_t::avx;
+	else if (cpu.has_all(refresh::make_mask(cpu_feature::SSE4_2)))
+		instruction_set = instruction_set_t::sse42;
+	else
+		instruction_set = instruction_set_t::none;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+	if (cpu.has_all(refresh::make_mask(cpu_feature::NEON)))
+		instruction_set = instruction_set_t::neon;
+	else
+		instruction_set = instruction_set_t::none;
+#elif defined(__EMSCRIPTEN__) || defined(__wasi__)
+	instruction_set = instruction_set_t::wasm_simd128;
+#endif
 
 	return true;
 }

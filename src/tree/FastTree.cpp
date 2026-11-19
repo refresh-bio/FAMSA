@@ -7,7 +7,6 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 */
 #include "FastTree.h"
 #include "AbstractTreeGenerator.hpp"
-#include "../lcs/lcsbp.h"
 #include "../utils/deterministic_random.h"
 #include "../utils/log.h"
 #include "../core/queues.h"
@@ -17,6 +16,10 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include <numeric>
 #include <thread>
 #include <chrono>
+
+#include <refresh/hash_tables/lib/hash_functions.h>
+
+
 
 // *******************************************************************
 template <Distance _distance>
@@ -46,20 +49,32 @@ FastTree<_distance>::FastTree(
 template <Distance _distance>
 void FastTree<_distance>::run(std::vector<CSequence*>& sequences, tree_structure& tree)
 {
+	if (progressReporter) {
+		progressReporter->report(0.0);
+	}
+
 	tree_structure local_tree;
-	doStep(sequences, local_tree, tree.size(), true, 0);
+	doStep(sequences, local_tree, tree.size(), true, 0, 1.0);
 	tree.insert(tree.end(), local_tree.begin(), local_tree.end());
 	
+	if (progressReporter) {
+		progressReporter->report(100.0);
+	}
 }
 
 
 // *******************************************************************
 template <Distance _distance>
-void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_structure& tree, int previousTop, bool parallel, int depth)
+void FastTree<_distance>::doStep(
+	std::vector<CSequence*>& sequences, 
+	tree_structure& tree, 
+	int previousTop, 
+	bool parallel, 
+	int depth,
+	double workloadFraction)
 {
 	int n_seqs = (int)sequences.size();
-
-
+	
 	if ((!clustering && n_seqs > numSeeds) || (clustering && n_seqs > threshold)) {
 
 		int* seed_ids = nullptr;
@@ -78,8 +93,14 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 			std::vector<std::thread> workers(numEvaluations);
 			
 			for (int eval = 0; eval < numEvaluations; ++eval) {
-				workers[eval] = std::thread([this, &sequences, eval, &v_n_seeds, &v_seed_ids, &v_assignments, &costs]() {
-					costs[eval] = this->makeEvaluation(sequences, eval, v_n_seeds[eval], v_seed_ids[eval], v_assignments[eval]);
+				workers[eval] = std::thread([this, &sequences, eval, &v_n_seeds, &v_seed_ids, &v_assignments, &costs, &workloadFraction]() {
+					costs[eval] = this->makeEvaluation(
+						sequences, 
+						eval, 
+						v_n_seeds[eval], 
+						v_seed_ids[eval], 
+						v_assignments[eval], 
+						workloadFraction);
 				});
 			}
 
@@ -112,7 +133,7 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 				int* local_seed_ids;
 				int* local_assignments;
 
-				float cost = makeEvaluation(sequences, eval, local_n_seeds, local_seed_ids, local_assignments);
+				float cost = makeEvaluation(sequences, eval, local_n_seeds, local_seed_ids, local_assignments, workloadFraction);
 				if (cost < best_cost) {
 					delete[] assignments;
 					delete[] seed_ids;
@@ -179,6 +200,17 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 			};
 			RegisteringQueue<SubtreeTask> queue(1);
 
+			// TODO: test this improvement
+			/*
+			// Process small (leaf) subgroups first so workers emit progress immediately.
+			// Large subgroups (depth-1 CLARANS) run while leaves are already in progress.
+			std::vector<int> order(n_seeds);
+			std::iota(order.begin(), order.end(), 0);
+			std::sort(order.begin(), order.end(), [&subgroups](int a, int b) {
+				return subgroups[a].size() < subgroups[b].size();
+			});
+			*/
+			
 			// schedule tasks
 			for (int k = 0; k < n_seeds; ++k) {
 				auto& subgroup = subgroups[k];
@@ -198,11 +230,12 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 
 			// process tasks in threads
 			for (auto& w : workers) {
-				w = std::thread([this, &queue, depth] {
+				w = std::thread([this, &queue, depth, n_seqs, &workloadFraction] {
 					SubtreeTask task;
 					while (!queue.IsEmpty()) {
 						if (queue.Pop(task)) {
-							this->doStep(*task.subgroup, *task.localTree, task.previousTop, false, depth + 1);
+							double workload = workloadFraction * task.subgroup->size() / n_seqs;
+							this->doStep(*task.subgroup, *task.localTree, task.previousTop, false, depth + 1, workload);
 						}
 					}
 				});
@@ -228,7 +261,8 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 				// create a subtree when more than 1 element
 				if (subgroup.size() > 1) {
 					tree_structure local_tree;
-					doStep(subgroup, local_tree, previousTop, false, depth + 1);
+					double workload = workloadFraction * subgroup.size() / n_seqs;
+					doStep(subgroup, local_tree, previousTop, false, depth + 1, workload);
 					tree.insert(tree.end(), local_tree.begin(), local_tree.end());
 					previousTop += (int) subgroup.size() - 1;
 					subroots[k] = previousTop - 1;
@@ -260,7 +294,6 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 		//size_t previousTop = tree.size();
 
 		partialGenerator->runPartial(sequences, tree);
-
 		// correct node identifiers in the guide tree
 		if (previousTop > n_seqs) {
 			for (int node_id = 0; node_id < n_seqs - 1; ++node_id) {
@@ -275,6 +308,11 @@ void FastTree<_distance>::doStep(std::vector<CSequence*>& sequences, tree_struct
 					: node.second + previousTop - n_seqs;	// case: intermediate node
 			}
 		}
+
+		if (progressReporter) {
+			progress += workloadFraction;
+			progressReporter->report(100.0 * progress);
+		}
 	}
 
 	//LOG_VERBOSE << "Finished subtree of size: " << sequences.size() << endl;
@@ -288,18 +326,11 @@ float FastTree<_distance>::makeEvaluation(
 	int eval_num,
 	int& n_seeds,
 	int* & seed_ids,
-	int* & assignments)
+	int* & assignments,
+	double& workloadFraction)
 {
-	auto murmur3_32 = [](uint32_t h) {
-		h ^= h >> 16;
-		h *= 0x85ebca6b;
-		h ^= h >> 13;
-		h *= 0xc2b2ae35;
-		h ^= h >> 16;
-		return h;
-		};
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 
-	CLCSBP lcsbp(instruction_set);
 	Transform<float, _distance> transform;
 	
 	size_t n_seqs = sequences.size();
@@ -310,15 +341,26 @@ float FastTree<_distance>::makeEvaluation(
 
 	uint32_t seed = (eval_num == 0)
 		? std::mt19937::default_seed
-		: murmur3_32((uint32_t)eval_num);
+		: refresh::hash::MurMur<uint32_t>()((uint32_t)eval_num);
 	
 	//LOG_NORMAL << "Evaluation " << eval_num << ", rng seed: " << seed << std::flush << endl;
+
+	size_t n_local_comparisons = numPairwiseComparisons(sequences.size());
+	size_t n_done = 0;
 
 	if (clustering == nullptr) {
 		n_seeds = randomSeeds(sequences, numSeeds, seed_ids, dist_row);
 	}
 	else {
 		n_seeds = clusterSeeds(sequences, numSeeds, sampleSize, seed_ids, dist_row, seed);
+		
+		if (progressReporter) {
+			size_t n_cmps = sampleSize * (sampleSize - 1) / 2;
+			n_done += n_cmps;
+			double delta = (double)n_cmps / n_local_comparisons;
+			progress += delta * workloadFraction;
+			progressReporter->report(100.0 * progress);
+		}
 	}
 
 	//
@@ -331,6 +373,7 @@ float FastTree<_distance>::makeEvaluation(
 	// make assignments of all sequences to seeds
 	float* current_row = dists + n_seqs;
 	// there are already distances to 0'th seed 
+
 	for (int k = 1; k < n_seeds; ++k) {
 		calculateDistanceVector<CSequence*, float, decltype(transform)>(
 			transform,
@@ -338,7 +381,7 @@ float FastTree<_distance>::makeEvaluation(
 			sequences.data(),
 			n_seqs,
 			current_row,
-			lcsbp);
+			my_lcs.get());
 
 		for (int j = 0; j < n_seqs; ++j) {
 			if (current_row[j] < dist_row[j]) { 	// use dist_row for storing smallest distances 
@@ -346,11 +389,20 @@ float FastTree<_distance>::makeEvaluation(
 				assignments[j] = k;
 			}
 		}
+
+		if (progressReporter) {
+			double delta = (double)n_seqs / n_local_comparisons;
+			n_done += n_seqs;
+			progress += delta * workloadFraction;
+			progressReporter->report(100.0 * progress);
+		}
 	}
 
 	float cost = std::accumulate(dist_row, dist_row + n_seqs, 0.0f);
 	
 	delete[] dists;
+
+	workloadFraction *= 1.0 - (double)n_done / n_local_comparisons;
 
 	return cost;
 }
@@ -363,13 +415,13 @@ int FastTree<_distance>::randomSeeds(
 	int * seed_ids,
 	float * dist_row)
 {
-	CLCSBP lcsbp(instruction_set);
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 	size_t n_seqs = sequences.size();
 
 	Transform<float, _distance> transform;
 
 	// calculate distances 0'th (longest) vs all (first row)
-	calculateDistanceVector<CSequence*, float, decltype(transform)>(transform, sequences[0], sequences.data(), (int) n_seqs, dist_row, lcsbp);
+	calculateDistanceVector<CSequence*, float, decltype(transform)>(transform, sequences[0], sequences.data(), (int) n_seqs, dist_row, my_lcs.get());
 
 	std::mt19937 mt;
 	int* randomIds = new int[n_seqs];
@@ -397,7 +449,7 @@ int FastTree<_distance>::clusterSeeds(
 	uint32_t seed
 	)
 {
-	CLCSBP lcsbp(instruction_set);
+	auto my_lcs = SIMDFunctions::instance().get_lcs_bp_class(NO_SYMBOLS, NO_VALID_AMINOACIDS);
 	int n_seqs = (int)sequences.size();
 
 	CSequence** samples = nullptr;
@@ -407,7 +459,7 @@ int FastTree<_distance>::clusterSeeds(
 
 	// calculate distances 0'th (longest) vs all (first row)
 	//CSequence ref(sequences[0]);
-	calculateDistanceVector<CSequence*, float, decltype(transform)>(transform, sequences[0], sequences.data(), (int) n_seqs, dist_row, lcsbp);
+	calculateDistanceVector<CSequence*, float, decltype(transform)>(transform, sequences[0], sequences.data(), (int) n_seqs, dist_row, my_lcs.get());
 
 	if (n_samples >= n_seqs) {
 		// use all sequences as a sample - don't need to sample anything
@@ -437,7 +489,7 @@ int FastTree<_distance>::clusterSeeds(
 
 	// calculate distance matrix
 	float* distances = TriangleMatrix::allocate<float>(n_samples);
-	this->calculateDistanceMatrix<CSequence*, float, decltype(transform)>(transform, samples, (int) n_samples, distances, lcsbp);
+	this->calculateDistanceMatrix<CSequence*, float, decltype(transform)>(transform, samples, (int) n_samples, distances, my_lcs.get());
 	
 	// perform clustering
 	(*clustering)(distances, n_samples, n_seeds, 1, seed_ids);

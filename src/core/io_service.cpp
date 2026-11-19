@@ -1,10 +1,8 @@
-
 /*
 This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
 
 #include "../core/io_service.h"
@@ -25,7 +23,7 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 using namespace std;
 
 // *******************************************************************
-bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequence*>& sequences, int no_threads, int gzip_level, float rare_column_threshold)
+bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequence*>& sequences, int no_threads, int gzip_level, float rare_column_threshold, refresh::threads::active_thread_pool<>* atp)
 {
 	string s;
 	string id, seq;
@@ -34,12 +32,10 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 	int clear_pack_size = 100;
 
 	atomic<int> seq_id {0};
-	vector<thread> v_threads;
+	vector<thread> v_threads;					// TODO: use hwloc or ATP here
 	v_threads.reserve(no_threads);
 
-	// *** Clear DPS data
-	for (int i = 0; i < no_threads; ++i)
-		v_threads.emplace_back([clear_pack_size, &seq_id, &sequences] {
+	auto job_clear = [&] {
 		int no_seqs = static_cast<int>(sequences.size());
 
 		while (true)
@@ -55,12 +51,16 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 			for (int i = id_from; i < id_to; ++i)
 				sequences[i]->ClearDPS();
 		}
-		});
+	};
 
-	for (auto& t : v_threads)
-		t.join();
+	// *** Clear DPS data
+	refresh::threads::active_thread_pool_state atp_state;
 
-	v_threads.clear();
+	for(int i = 0; i <no_threads - 1; ++i)
+		atp->launch(job_clear, &atp_state);
+
+	job_clear();
+	atp_state.busy_wait();
 
 	vector<bool> accepted_columns(sequences[0]->gapped_size, true);
 
@@ -73,8 +73,7 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 		vector<uint32_t> global_column_freq(sequences[0]->gapped_size, 0);
 		mutex mtx;
 
-		for (int i = 0; i < no_threads; ++i)
-			v_threads.emplace_back([rare_column_pack_size, &seq_id, &sequences, &mtx, &global_column_freq, rare_column_threshold] {
+		auto job_find_rare_columns = [rare_column_pack_size, &seq_id, &sequences, &mtx, &global_column_freq, rare_column_threshold] {
 
 			vector<uint32_t> local_column_freq(sequences[0]->gapped_size, 0);
 
@@ -91,7 +90,7 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 				for (int i = id_from; i < id_to; ++i)
 				{
 					auto p = sequences[i];
-					auto& symbols = p->symbols;
+//					auto& symbols = p->symbols;
 					auto& n_gaps = p->n_gaps;
 					int pos = n_gaps[0];
 
@@ -104,27 +103,49 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 			}
 
 			lock_guard<mutex> lck(mtx);
-			for (int i = 0; i < sequences[0]->gapped_size; ++i)
-				global_column_freq[i] += local_column_freq[i];
-				});
+			for (size_t i = 0; i < sequences[0]->gapped_size; ++i)
+				global_column_freq[i] += local_column_freq[i];			    
+			};
 
-		for (auto& t : v_threads)
-			t.join();
-		v_threads.clear();
+		for (int i = 0; i < no_threads - 1; ++i)
+			atp->launch(job_find_rare_columns, &atp_state);
+
+		job_find_rare_columns();
+
+		atp_state.busy_wait();
 
 		uint32_t no_seqs = static_cast<uint32_t>(sequences.size());
 		uint32_t min_no_symbols = static_cast<uint32_t>(no_seqs * rare_column_threshold);
-
+		
 		for (size_t i = 0; i < global_column_freq.size(); ++i)
 			accepted_columns[i] = global_column_freq[i] >= min_no_symbols;
 	}
 
 	// *** Save sequences
 	seq_id = 0;
-	CLimitedPriorityQueue<vector<uint8_t>> lpq(no_threads, 5 * no_threads);
+	CLimitedPriorityQueue<vector<uint8_t>> lpq(no_threads - 1, 5 * no_threads);
 
-	for (int i = 0; i < no_threads; ++i)
-		v_threads.emplace_back([pack_size, gzip_level, rare_column_threshold, &seq_id, &sequences, &lpq, &accepted_columns] {
+	FILE* out_file = nullptr;
+
+	if (file_name == "STDOUT")
+	{
+#ifdef _WIN32
+		_setmode(_fileno(stdout), _O_BINARY);
+#endif
+		out_file = stdout;
+	}
+	else
+	{
+		out_file = fopen(file_name.c_str(), "wb");
+		if (!out_file)
+		{
+			throw std::runtime_error("Cannot open file " + file_name + " for writing");
+		}
+		setvbuf(out_file, nullptr, _IOFBF, 128 << 20);
+	}
+
+	for (int i = 0; i < (no_threads == 1 ? 1 : no_threads - 1); ++i)
+		atp->launch([no_threads, pack_size, gzip_level, rare_column_threshold, &seq_id, &sequences, &lpq, &accepted_columns, out_file] {
 		int no_seqs = static_cast<int>(sequences.size());
 		string s_tmp;
 
@@ -159,7 +180,7 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 					seq.clear();
 
 					seq.reserve(seq_densified.size());
-					
+
 					for (size_t j = 0; j < seq_densified.size(); ++j)
 						if (accepted_columns[j])
 							seq.push_back(seq_densified[j]);
@@ -192,63 +213,49 @@ bool IOService::saveAlignment(const std::string& file_name, vector<CGappedSequen
 				size_t gzipped_size = libdeflate_gzip_compress(compressor, s_tmp.data(), s_tmp.size(), gz_vec.data(), gz_vec.size());
 
 				vector<uint8_t> v(gz_vec.begin(), gz_vec.begin() + gzipped_size);
-				//v_gz_sequences[id_from / pack_size].assign(gz_vec.begin(), gz_vec.begin() + gzipped_size);
-				lpq.Emplace(id_from / pack_size, move(v));
+
+				if(no_threads == 1)
+					fwrite(v.data(), 1, v.size(), out_file);
+				else
+					lpq.Emplace(id_from / pack_size, move(v));
 			}
 			else
 			{
 				raw_vec.assign(s_tmp.begin(), s_tmp.end());
-				lpq.Emplace(id_from / pack_size, move(raw_vec));
+
+				if(no_threads == 1)
+					fwrite(raw_vec.data(), 1, raw_vec.size(), out_file);
+				else
+					lpq.Emplace(id_from / pack_size, move(raw_vec));
 			}
 		}
 
-		lpq.MarkCompleted();
+		if (no_threads > 1)
+			lpq.MarkCompleted();
 
-		if(gzip_level >= 0)
+		if (gzip_level >= 0)
 			libdeflate_free_compressor(compressor);
+			}, &atp_state);
 
-			});
+	if(no_threads > 1)
+		atp->launch([&lpq, out_file]
+			{
+				vector<uint8_t> dat;
+				while (lpq.Pop(dat))
+				{
+					fwrite(dat.data(), 1, dat.size(), out_file);
+				}
+			}, &atp_state);
+
+	atp_state.wait();
 
 	if (file_name == "STDOUT")
 	{
-#ifdef _WIN32
-		_setmode(_fileno(stdout), _O_BINARY);
-#endif
-		vector<uint8_t> dat;
-
-		while (!lpq.IsCompleted())
-		{
-			if (!lpq.Pop(dat))
-				continue;
-
-			fwrite(dat.data(), 1, dat.size(), stdout);
-		}
 	}
 	else
 	{
-		ofstream outfile;
-		const size_t BUFFER_SIZE = 128 << 20;
-		char* buffer = new char[BUFFER_SIZE];
-
-		outfile.open(file_name.c_str(), ios_base::out | ios_base::binary);
-		outfile.rdbuf()->pubsetbuf(buffer, BUFFER_SIZE);
-
-		vector<uint8_t> dat;
-
-		while (!lpq.IsCompleted())
-		{
-			if (!lpq.Pop(dat))
-				continue;
-
-			outfile.write((char*)dat.data(), dat.size());
-		}
-
-		outfile.close();
-		delete[] buffer;
+		fclose(out_file);
 	}
-
-	for (auto& t : v_threads)
-		t.join();
 
 	return true;
 }

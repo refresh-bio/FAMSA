@@ -3,15 +3,14 @@ This file is a part of FAMSA software distributed under GNU GPL 3 licence.
 The homepage of the FAMSA project is https://github.com/refresh-bio/FAMSA
 
 Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
-
 */
+
 #include <stdexcept>
 #include <algorithm>
 #include <ostream>
 #include <sstream>
 #include <map>
 #include <string.h>
-
 
 #include "NewickParser.h"
 #include "../utils/log.h"
@@ -124,7 +123,6 @@ void NewickParser::store(
 
 			oss << begin << ":1.0";
 			cur_pos = prevs[cur_pos]; 
-
 		}
 		else {
 			// if internal node

@@ -4,7 +4,6 @@ This file is a part of Kmer-db software distributed under GNU GPL 3 licence.
 The homepage of the Kmer-db project is http://sun.aei.polsl.pl/REFRESH/kmer-db
 
 Authors: Sebastian Deorowicz, Adam Gudys, Maciej Dlugosz, Marek Kokot, Agnieszka Danek
-
 */
 
 #include <vector>
@@ -19,7 +18,6 @@ using namespace std;
 template <class T>
 class Array
 {
-
 public:
 	size_t get_width() const { return width; }
 	size_t get_height() const { return height; }

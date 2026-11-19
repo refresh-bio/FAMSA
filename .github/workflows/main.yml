@@ -17,8 +17,8 @@ jobs:
       matrix:
         machine: [ubuntu-latest, macOS-14]
         include:
-        - {machine: ubuntu-latest, gmake_install_command: 'gmake --version', compiler: 13, platform: avx2}
-        - {machine: macOS-14, gmake_install_command: 'brew install make && gmake --version', compiler: 13, platform: m1}
+        - {machine: ubuntu-latest, gmake_install_command: 'gmake --version', compiler: 13}
+        - {machine: macOS-14, gmake_install_command: 'brew install make && gmake --version', compiler: 13}
         
     runs-on: ['${{ matrix.machine }}']   
 
@@ -32,7 +32,7 @@ jobs:
      
     - name: make
       run: | 
-        gmake -j CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} STATIC_LINK=true PLATFORM=${{matrix.platform}}
+        gmake -j CXX=g++-${{matrix.compiler}} CC=gcc-${{matrix.compiler}} STATIC_LINK=true
         cp ./bin/famsa ./famsa
     - name: tar artifacts
       run: tar -cvf famsa.tar ./famsa ./test/adeno_fiber/* ./test/hemopexin/*
