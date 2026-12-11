@@ -26,7 +26,10 @@ void CFAMSA::RefineMostEmptyAndFullColumn(CProfile* profile_to_refine, vector<si
 	dest_prof_id.clear();
 
 	if (!valid_gap_stats)
+	{
+		profile_to_refine->width = size;
 		profile_to_refine->GetGapStats(gap_stats);
+	}
 
 	vector<pair<size_t, size_t>> tmp;
 
