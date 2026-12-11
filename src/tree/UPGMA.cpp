@@ -80,8 +80,7 @@ void UPGMA<_distance>::computeDistances(std::vector<CSequence*>& sequences, UPGM
 	vector<thread *> workers(n_threads, nullptr);
 
 	// Calculation of similarities is made in working threads
-	for (int i = 0; i < n_threads; ++i)
-		workers[i] = new thread([&] {
+	auto worker_fn = [&] {
 		CLCSBP lcsbp(instruction_set);
 		int row_id;
 		vector<CSequence*> *sequences;
@@ -98,14 +97,24 @@ void UPGMA<_distance>::computeDistances(std::vector<CSequence*>& sequences, UPGM
 				dist_row,
 				lcsbp);
 		}
-	});
+	};
 
-	for (auto p : workers)
+	if (n_threads <= 1)
 	{
-		p->join();
-		delete p;
+		worker_fn();
 	}
-	workers.clear();
+	else
+	{
+		for (int i = 0; i < n_threads; ++i)
+			workers[i] = new thread(worker_fn);
+
+		for (auto p : workers)
+		{
+			p->join();
+			delete p;
+		}
+		workers.clear();
+	}
 }
 
 // *******************************************************************

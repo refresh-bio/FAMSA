@@ -12,7 +12,21 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #include "../utils/cpuid.h"
 #endif
 
+#include <cstdint>
 #include <thread>
+
+#if defined(SIMD_AVX) || defined(SIMD_AVX2) || defined(SIMD_AVX512)
+static inline uint64_t read_xcr0()
+{
+#if defined(_MSC_VER)
+	return _xgetbv(0);
+#else
+	uint32_t eax = 0, edx = 0;
+	asm volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(eax), "=d"(edx) : "c"(0));
+	return (static_cast<uint64_t>(edx) << 32) | eax;
+#endif
+}
+#endif
 
 //****************************************************************************
 //
@@ -29,27 +43,36 @@ CParams::CParams() {
 	gap_term_ext = (score_t)round(-cost_cast_factor * gap_term_ext_base);
 #endif
 
-	// verify instruction sets
+	// verify instruction sets (check max CPUID leaf + OSXSAVE + XCR0 OS register state)
 #if defined(SIMD_AVX) || defined(SIMD_AVX2) || defined(SIMD_AVX512)
-	if ((CPUID(1).ECX() >> 28) & 1)
 	{
-		instruction_set = instruction_set_t::avx;
-	}
-#endif
+		const uint32_t max_leaf = CPUID(0).EAX();
+		const uint32_t ecx1 = CPUID(1).ECX();
+		const bool osxsave = ((ecx1 >> 27) & 1u) != 0;
+		const uint64_t xcr0 = osxsave ? read_xcr0() : 0ull;
+		const bool os_avx = (xcr0 & 0x06ull) == 0x06ull;
+		const bool os_avx512 = (xcr0 & 0xE6ull) == 0xE6ull;
 
+		if (os_avx && ((ecx1 >> 28) & 1u))
+		{
+			instruction_set = instruction_set_t::avx;
+		}
 #if defined(SIMD_AVX2) || defined(SIMD_AVX512)
-	if ((CPUID(7).EBX() >> 5) & 1)
-	{
-		instruction_set = instruction_set_t::avx2;
-	}
-#endif
-
+		if (os_avx && max_leaf >= 7)
+		{
+			const uint32_t ebx7 = CPUID(7).EBX();
+			if ((ebx7 >> 5) & 1u)
+			{
+				instruction_set = instruction_set_t::avx2;
+			}
 #if defined(SIMD_AVX512)
-	if (((CPUID(7).EBX() >> 16) & 3) == 3)	// bit 16 (AVX512f) and 17 (AVX512dq) set 
-	{
-		uint64_t xcr0 = _xgetbv(0);
-		if((xcr0 & 0xE0) == 0xE0)
-			instruction_set = instruction_set_t::avx512;
+			if (os_avx512 && (((ebx7 >> 16) & 3u) == 3u))	// bit 16 (AVX512f) and 17 (AVX512dq) set
+			{
+				instruction_set = instruction_set_t::avx512;
+			}
+#endif
+		}
+#endif
 	}
 #endif
 

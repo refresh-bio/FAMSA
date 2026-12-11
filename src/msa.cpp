@@ -44,7 +44,7 @@ CFAMSA::CFAMSA(CParams& _params) :
 	params(_params), 
 	instruction_set(params.instruction_set), 
 	final_profile(nullptr),
-	atp(_params.n_threads, _params.n_threads)
+	atp(_params.n_threads > 1 ? _params.n_threads : 0, _params.n_threads > 1 ? _params.n_threads : 0)
 {
 	initScoreMatrix();
 }
@@ -372,8 +372,7 @@ CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequenc
 
 	size_t ref_thr = params.thr_internal_refinement;
 
-	for(uint32_t i = 0; i < params.n_threads; ++i)
-		workers[i] = new thread([&]{
+	auto worker_fn = [&]{
 			CGappedSequence *gs;
 			CProfile *prof1;
 			CProfile *prof2;
@@ -423,14 +422,24 @@ CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequenc
 					}
 				}
 			}
-		});
+		};
 
-	for(auto p : workers)
+	if (params.n_threads <= 1)
 	{
-		p->join();
-		delete p;
+		worker_fn();
 	}
-	workers.clear();
+	else
+	{
+		for (uint32_t i = 0; i < params.n_threads; ++i)
+			workers[i] = new thread(worker_fn);
+
+		for (auto p : workers)
+		{
+			p->join();
+			delete p;
+		}
+		workers.clear();
+	}
 
 	profile = profiles.begin()->second;
 
@@ -691,10 +700,9 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 	prof_2.CalculateCountersScores();
 	
 	uint32_t no_rows_per_box = 4;
+	uint32_t nt = params.n_threads > 0 ? params.n_threads : 1;
 
-	refresh::active_thread_pool_v2 atp(1, 1);
-
-	final_profile = new CProfile(&prof_1, &prof_2, &params, 1, no_rows_per_box, &atp);
+	final_profile = new CProfile(&prof_1, &prof_2, &params, nt, no_rows_per_box, &atp);
 	if (!final_profile) {
 		return false;
 	}
@@ -704,7 +712,7 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 
 	timers[TIMER_REFINMENT].StartTimer();
 	LOG_VERBOSE << "Computing refinement...";
-	if (!RefineAlignment(final_profile, 1))
+	if (!RefineAlignment(final_profile, nt))
 		return false;
 	LOG_VERBOSE << "[OK]" << endl;
 	timers[TIMER_REFINMENT].StopTimer();
@@ -714,5 +722,5 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 		statistics.put("time.refinement", timers[TIMER_REFINMENT].GetElapsedTime());
 	}
 
-	return 0;
+	return true;
 }
