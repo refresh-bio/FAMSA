@@ -380,7 +380,16 @@ namespace refresh
 		active_thread_pool_v2(size_t init_pool_size, size_t max_pool_size, std::chrono::duration<double> busy_time = std::chrono::milliseconds(2)) :
 			max_pool_size(max_pool_size)
 		{
-			adjust_busy_time(busy_time);
+			if (max_pool_size == 0)
+			{
+				busy_ticks = 0;
+				return;
+			}
+			static const size_t cached_busy_ticks = [this, busy_time]() {
+				adjust_busy_time(busy_time);
+				return busy_ticks;
+			}();
+			busy_ticks = cached_busy_ticks;
 
 #ifdef REFRESH_ATP_DEBUG
 			std::cout << "atp busy_ticks: " << busy_ticks << std::endl;

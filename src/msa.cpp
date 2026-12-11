@@ -44,7 +44,7 @@ CFAMSA::CFAMSA(CParams& _params) :
 	params(_params), 
 	instruction_set(params.instruction_set), 
 	final_profile(nullptr),
-	atp(_params.n_threads, _params.n_threads)
+	atp(_params.n_threads > 1 ? _params.n_threads : 0, _params.n_threads > 1 ? _params.n_threads : 0)
 {
 	initScoreMatrix();
 }
@@ -372,8 +372,7 @@ CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequenc
 
 	size_t ref_thr = params.thr_internal_refinement;
 
-	for(uint32_t i = 0; i < params.n_threads; ++i)
-		workers[i] = new thread([&]{
+	auto worker_fn = [&]{
 			CGappedSequence *gs;
 			CProfile *prof1;
 			CProfile *prof2;
@@ -423,14 +422,24 @@ CProfile* CFAMSA::ComputeAlignment(std::vector<CGappedSequence*>& gapped_sequenc
 					}
 				}
 			}
-		});
+		};
 
-	for(auto p : workers)
+	if (params.n_threads <= 1)
 	{
-		p->join();
-		delete p;
+		worker_fn();
 	}
-	workers.clear();
+	else
+	{
+		for (uint32_t i = 0; i < params.n_threads; ++i)
+			workers[i] = new thread(worker_fn);
+
+		for (auto p : workers)
+		{
+			p->join();
+			delete p;
+		}
+		workers.clear();
+	}
 
 	profile = profiles.begin()->second;
 
