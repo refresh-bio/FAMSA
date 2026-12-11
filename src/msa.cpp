@@ -714,5 +714,5 @@ bool CFAMSA::alignProfiles(vector<CGappedSequence>& p1, vector<CGappedSequence>&
 		statistics.put("time.refinement", timers[TIMER_REFINMENT].GetElapsedTime());
 	}
 
-	return 0;
+	return true;
 }
