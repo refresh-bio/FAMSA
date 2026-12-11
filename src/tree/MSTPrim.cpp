@@ -87,9 +87,7 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 
 	b_flag0.test_and_set();
 
-	for (int i = 0; i < n_threads; ++i)
-	{
-		workers.push_back(thread([&, i] {
+	auto run_mst_worker = [&](int i) {
 			auto id_worker = i;
 			CLCSBP lcsbp(instruction_set);
 			Transform<double, _distance> transform;
@@ -261,12 +259,21 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 //			global_no_comp_necessary += no_comp_necessary;
 //			global_no_comp_useless += no_comp_useless;
 
-			}));
-	}
+			};
 
-	for (auto& t : workers)
-		t.join();
-	workers.clear();
+	if (n_threads <= 1)
+	{
+		run_mst_worker(0);
+	}
+	else
+	{
+		for (int i = 0; i < n_threads; ++i)
+			workers.emplace_back(run_mst_worker, i);
+
+		for (auto& t : workers)
+			t.join();
+		workers.clear();
+	}
 
 //	std::cout << "\nNo. comp. necessary: " << global_no_comp_necessary << std::endl;	
 //	std::cout << "No. comp. useless  : " << global_no_comp_useless << std::endl;
@@ -327,9 +334,7 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 
 	b_flag0.test_and_set();
 
-	for (int i = 0; i < n_threads; ++i)
-	{
-		workers.push_back(thread([&, i] {
+	auto run_mst_worker = [&](int i) {
 			auto id_worker = i;
 			CLCSBP lcsbp(instruction_set);
 			Transform<double, _distance> transform;
@@ -534,12 +539,21 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 
 			global_no_comp_necessary += no_comp_necessary;
 			global_no_comp_useless += no_comp_useless;
-			}));
-	}
+			};
 
-	for (auto& t : workers)
-		t.join();
-	workers.clear();
+	if (n_threads <= 1)
+	{
+		run_mst_worker(0);
+	}
+	else
+	{
+		for (int i = 0; i < n_threads; ++i)
+			workers.emplace_back(run_mst_worker, i);
+
+		for (auto& t : workers)
+			t.join();
+		workers.clear();
+	}
 
 	LOG_DEBUG << "\nNo. comp. necessary: " << global_no_comp_necessary.load() << std::endl
 		<< "No. comp. useless  : " << global_no_comp_useless.load() << std::endl
@@ -610,9 +624,7 @@ void MSTPrim<_distance>::run(std::vector<CSequence*>& sequences, tree_structure&
 
 	b_flag0.test_and_set();
 
-	for (int i = 0; i < n_threads; ++i)
-	{
-		workers.push_back(thread([&, i] {
+	auto run_mst_worker = [&](int i) {
 			auto id_worker = i;
 			CLCSBP lcsbp(instruction_set);
 //			DistanceToSimilarity<double, _distance> transform;
@@ -768,12 +780,21 @@ void MSTPrim<_distance>::run(std::vector<CSequence*>& sequences, tree_structure&
 				if (candidate_worker == -1 || best_dist < v_distances_data[candidate_worker])
 					candidate_worker = best_id;
 			}
-			}));
-	}
+			};
 
-	for (auto& t : workers)
-		t.join();
-	workers.clear();
+	if (n_threads <= 1)
+	{
+		run_mst_worker(0);
+	}
+	else
+	{
+		for (int i = 0; i < n_threads; ++i)
+			workers.emplace_back(run_mst_worker, i);
+
+		for (auto& t : workers)
+			t.join();
+		workers.clear();
+	}
 
 
 	mst_to_dendogram(mst_edges, v_prim_orders, tree);
