@@ -253,12 +253,14 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 	if(profile2->counters.empty())
 		profile2->CalculateCountersScores();
 
+	const bool is_guided = column_mapping1 != nullptr && column_mapping2 != nullptr;
+
 	if(profile1->data.size() == 1 && profile2->data.size() == 1)
 		AlignSeqSeq(profile1, profile2);
 	else if(profile1->data.size() == 1)
 	{
 #ifdef USE_PAR_SEQ_PROF
-		if (no_threads > 1)
+		if (no_threads > 1 && !is_guided)
 			ParAlignSeqProf(profile1, profile2, no_threads, no_rows_per_box);
 		else
 			AlignSeqProf(profile1, profile2, column_mapping1, column_mapping2);
@@ -269,7 +271,7 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 	else if (profile2->data.size() == 1)
 	{
 #ifdef USE_PAR_SEQ_PROF
-		if (no_threads > 1)
+		if (no_threads > 1 && !is_guided)
 			ParAlignSeqProf(profile2, profile1, no_threads, no_rows_per_box);
 		else
 			AlignSeqProf(profile2, profile1, column_mapping2, column_mapping1);
@@ -282,14 +284,14 @@ void CProfile::Align(CProfile *profile1, CProfile *profile2, uint32_t no_threads
 #ifdef USE_PAR_PROF_PROF
 		if (profile1->counters.get_num_of_non_zeros() * profile2->width < profile2->counters.get_num_of_non_zeros() * profile1->width)
 		{
-			if (no_threads > 1)
+			if (no_threads > 1 && !is_guided)
 				ParAlignProfProf(profile1, profile2, no_threads, no_rows_per_box);
 			else
 				AlignProfProf(profile1, profile2, column_mapping1, column_mapping2);
 		}
 		else
 		{
-			if (no_threads > 1)
+			if (no_threads > 1 && !is_guided)
 				ParAlignProfProf(profile2, profile1, no_threads, no_rows_per_box);
 			else
 				AlignProfProf(profile2, profile1, column_mapping2, column_mapping1);
