@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cinttypes>
+#include <thread>
 
 namespace refresh
 {
@@ -19,6 +20,29 @@ namespace refresh
 			//			_mm_pause();
 #endif
 		}
+
+		// *********************************************************************
+		// Spin-wait helper: pause for a short while, then yield the CPU on every further
+		// iteration. Pure spinning is fastest while all threads are running, but when the
+		// thread we wait for has been descheduled (more threads than available cores, SMT,
+		// other processes) a pure spin burns the whole time slice and blocks its progress.
+		class spin_backoff
+		{
+			static constexpr uint32_t max_pauses = 2048;
+			uint32_t n_pauses = 0;
+
+		public:
+			inline void pause()
+			{
+				if (n_pauses < max_pauses)
+				{
+					++n_pauses;
+					noop();
+				}
+				else
+					std::this_thread::yield();
+			}
+		};
 	}
 
 	// *********************************************************************
@@ -73,16 +97,18 @@ namespace refresh
             }
             else 
             {
+				utils::spin_backoff backoff;
 				while (generation.load(std::memory_order_acquire) == gen)
-					utils::noop();
+					backoff.pause();
             }
         }
 
         void wait() 
 		{
             int64_t gen = generation.load(std::memory_order_acquire);
+			utils::spin_backoff backoff;
             while (generation.load(std::memory_order_acquire) == gen)
-				utils::noop();
+				backoff.pause();
         }
     };
 }
