@@ -102,8 +102,9 @@ namespace refresh
 //			return;
 
 //			while (is_operating.test())
+			refresh::utils::spin_backoff backoff;
 			while (no_working.load() != 0) [[likely]]
-				refresh::utils::noop();
+				backoff.pause();
 		}
 
 		bool is_ready()
@@ -218,9 +219,10 @@ namespace refresh
 					my_state.compare_exchange_strong(tmp, thread_state_ready_for_start);
 
 //					while (my_state.load(memory_order_relaxed) != thread_state_working)
+					utils::spin_backoff backoff;
 					while (my_state.load() != thread_state_working)
 					{
-						utils::noop();
+						backoff.pause();
 					}
 //					break;
 				}

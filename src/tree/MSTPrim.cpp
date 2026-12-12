@@ -184,8 +184,11 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 
 					//last_size = -1;
 
-					while (b_flag0.test(memory_order_relaxed) == flag_value)
-						;
+					{
+						refresh::utils::spin_backoff backoff;
+						while (b_flag0.test(memory_order_relaxed) == flag_value)
+							backoff.pause();
+					}
 					flag_value = !flag_value;
 
 					seq_id = cur_seq_id;
@@ -429,8 +432,11 @@ void MSTPrim<_distance>::run_view(std::vector<CSequence*>& sequences, tree_struc
 						}
 					}
 
-					while (b_flag0.test(memory_order_relaxed) == flag_value)
-						;
+					{
+						refresh::utils::spin_backoff backoff;
+						while (b_flag0.test(memory_order_relaxed) == flag_value)
+							backoff.pause();
+					}
 //						refresh::utils::noop();
 					
 					flag_value = !flag_value;
@@ -709,8 +715,11 @@ void MSTPrim<_distance>::run(std::vector<CSequence*>& sequences, tree_structure&
 
 					//last_size = -1;
 
-					while (b_flag0.test(memory_order_relaxed) == flag_value)
-						;
+					{
+						refresh::utils::spin_backoff backoff;
+						while (b_flag0.test(memory_order_relaxed) == flag_value)
+							backoff.pause();
+					}
 
 					flag_value = !flag_value;
 
