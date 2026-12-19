@@ -75,13 +75,13 @@ int main(int argc, char *argv[])
 		Log::getInstance(Log::LEVEL_VERBOSE).disable();
 		Log::getInstance(Log::LEVEL_DEBUG).disable();
 
-		LOG_NORMAL << "FAMSA (Fast and Accurate Multiple Sequence Alignment) \n" 
-			<< "  version " << FAMSA_VER 
-		#ifdef GIT_COMMIT
-			<< "-" << TOSTRING(GIT_COMMIT) 
-		#endif
-			<< " (" << FAMSA_DATE << ")\n"
-			<< "  " << FAMSA_AUTHORS << "\n\n";
+		LOG_NORMAL << "FAMSA version " << FAMSA_VER
+#ifdef GIT_COMMIT
+			<< "-" << TOSTRING(GIT_COMMIT)
+#endif
+			<< " (" << FAMSA_DATE << ")\n\n";
+
+		LOG_NORMAL << "Please cite:\n" << FAMSA_CITATION << "\n\n";
 
 		bool showExpert = 0;
 		CParams params;
@@ -133,7 +133,7 @@ int main(int argc, char *argv[])
 
 		LOG_NORMAL << REV(10)
 			<< setw(10) << "OK"
-			<< setw(15) << setprecision(3) << timer_loading.GetElapsedTime()
+			<< setw(15) << fixed << setprecision(3) << timer_loading.GetElapsedTime()
 			<< TAB << "#seqs: " << sequences.size() << " (input: " << params.input_file_name << ")" << endl;
 
 		if (input_seq_cnt == 0) {
@@ -165,7 +165,7 @@ int main(int argc, char *argv[])
 
 					LOG_NORMAL << REV(10)
 						<< setw(10) << "OK"
-						<< setw(15) << setprecision(3) << timer_saving.GetElapsedTime()
+						<< setw(15) << fixed << setprecision(3) << timer_saving.GetElapsedTime()
 						<< TAB << "#bytes: " << std::filesystem::file_size(params.output_file_name) << " (output: " << params.output_file_name << ")" << endl;
 
 				}

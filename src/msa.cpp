@@ -743,6 +743,10 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 			}
 
 			{
+				LOG_NORMAL
+					<< std::left << setw(20) << "refinement"
+					<< std::right << setw(10) << "0%";
+				
 				UniversalProgress progress(1, 10, UniversalProgress::Stage::Refinement);
 
 				timers[TIMER_REFINMENT].StartTimer();
@@ -750,8 +754,15 @@ bool CFAMSA::ComputeMSA(vector<CSequence>& sequences)
 				timers[TIMER_REFINMENT].StopTimer();
 				
 				if (refined) {
-					LOG_NORMAL << " OK (" << setprecision(3) << timers[TIMER_REFINMENT].GetElapsedTime() << "s)" << endl;
-				}                                      		
+					LOG_NORMAL 
+						<< REV(10) << setw(10) << "OK" 
+						<< setw(15) << setprecision(3) << timers[TIMER_ALIGNMENT].GetElapsedTime() << endl;
+				}
+				else {
+					LOG_NORMAL 
+						<< REV(10) << setw(10) << "ommited" 
+						<< TAB << TAB << "#seqs > refinement threshold" << endl;
+				}
 			}
 
 			if (final_profile->Size() != mapped_gapped_seqs.size()) {

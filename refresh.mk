@@ -1,6 +1,14 @@
-### REFRESH group macros - v.1.0.29 (2026-09-10)
+### REFRESH group macros - v.1.0.31 (2026-11-20)
 
 COMMA := ,
+
+# git used by the macros below; on WSL with the sources on a Windows drive (/mnt/c, /mnt/e, ...) Windows git is much faster:
+# make GIT=git.exe ...
+GIT ?= git
+
+# INIT_SUBMODULES_FAST checks the submodules only if this file is missing or older than .gitmodules
+# (it is in obj/, so make clean removes it), or with make CHECK_SUBMODULES=true
+SUBMODULES_STAMP ?= obj/.submodules_ok
 
 ### Macros for initialization
 define INIT_GLOBALS
@@ -132,7 +140,7 @@ define ADD_AGC
 
 	$(eval agc: $(LIBAGC_A))
 	$(eval $(LIBAGC_A): ; \
-		cd $(AGC_DIR) && $(MAKE))
+		cd $(AGC_DIR) && $(MAKE) libagc)
 endef
 
 # Add mimalloc
@@ -325,6 +333,7 @@ define ADD_ONETBB
 					-DCMAKE_BUILD_TYPE=Release \
 					-DBUILD_SHARED_LIBS=OFF \
 					-DTBB_TEST=OFF \
+					-DTBB_STRICT=OFF \
 					-DTBB_HWLOC_CONFIG=ON \
 					-DHWLOC_ROOT="$(HWLOC_A_DIR)" \
 					-DCMAKE_INSTALL_PREFIX="$(TBB_INST_DIR)" && \
@@ -400,6 +409,15 @@ define ADD_EIGEN_LIB
 	$(eval INCLUDE_DIRS+=-I$(1))
 endef
 
+# Add ips4o (header-only). ips4o::parallel::sort needs TBB (tbb::concurrent_queue
+# in its scheduler) and libatomic for 16-byte CAS, so ADD_HWLOC + ADD_ONETBB must
+# be called before this and TBB/HWLOC libs must already be in LIBRARY_FILES.
+define ADD_IPS4O
+	$(info *** Adding ips4o ***)
+	$(eval INCLUDE_DIRS+=-I$(1)/include)
+	$(eval LINKER_FLAGS+=-latomic)
+endef
+
 # Add NASM
 # Idea is that if in Makefile ADD_NASM is called it will override the system one
 define ADD_NASM
@@ -473,8 +491,17 @@ define TEST_SOFT
 endef
 
 # Check Git commit id and set GIT_COMMIT macro for compilation rule
+# "-dirty" is added only for uncommitted changes of this repository: changes in submodules (e.g. their build directories)
+# are ignored (submodule.<name>.ignore=dirty for each submodule from .gitmodules); see also SET_GIT_COMMIT_PEDANTIC
 define SET_GIT_COMMIT
-	$(eval GIT_COMMIT:=$(shell git describe --always --dirty))
+	$(eval GIT_SUBMODULES_IGNORE_DIRTY:=$(shell test -f .gitmodules && $(GIT) config -f .gitmodules --get-regexp '^submodule\..*\.path$$' | sed -e 's/^submodule\.\(.*\)\.path .*/-c submodule.\1.ignore=dirty/' | tr -d '\r'))
+	$(eval GIT_COMMIT:=$(shell $(GIT) $(GIT_SUBMODULES_IGNORE_DIRTY) describe --always --dirty | tr -d '\r'))
+	$(eval DEFINE_FLAGS:=-DGIT_COMMIT=$(GIT_COMMIT))
+endef
+
+# As SET_GIT_COMMIT, but "-dirty" is added also for changes in submodules (including untracked files in them)
+define SET_GIT_COMMIT_PEDANTIC
+	$(eval GIT_COMMIT:=$(shell $(GIT) describe --always --dirty | tr -d '\r'))
 	$(eval DEFINE_FLAGS:=-DGIT_COMMIT=$(GIT_COMMIT))
 endef
 
@@ -503,6 +530,25 @@ $(eval OBJ_$(1) := $(patsubst $(SRC_$(1)_DIR)/%.cpp, $(OBJ_$(1)_DIR)/%.cpp.o, $(
 # Compilation rule
 $(OBJ_$(1)_DIR)/%.cpp.o: $(SRC_$(1)_DIR)/%.cpp | prebuild
 	mkdir -p $(OBJ_$(1)_DIR)
+	$(CXX) $(3) $(CPP_FLAGS) $(OPTIMIZATION_FLAGS) $(ARCH_FLAGS) $(DEFINE_FLAGS) $(INCLUDE_DIRS) -MMD -MF $$@.d -c $$< -o $$@
+# Dependency files
+-include $(OBJ_$(1):.o=.o.d)
+endef
+
+# All files matching pattern $(2) (e.g. *.cpp) in directory $(1) and its subdirectories
+RECURSIVE_WILDCARD = $(foreach d,$(wildcard $(1:=/*)),$(call RECURSIVE_WILDCARD,$(d),$(2)) $(filter $(subst *,%,$(2)),$(d)))
+
+# As PREPARE_DEFAULT_COMPILE_RULE, but also for the .cpp files in subdirectories of the directory
+# (objects in the same subdirectories of OBJ_DIR)
+define PREPARE_DEFAULT_COMPILE_RULE_RECURSIVE
+# Source files
+$(eval SRC_$(1)_DIR := $(SRC_DIR)/$(2))
+$(eval OBJ_$(1)_DIR := $(OBJ_DIR)/$(2))
+$(eval SRC_$(1) := $(sort $(call RECURSIVE_WILDCARD,$(SRC_$(1)_DIR),*.cpp)))
+$(eval OBJ_$(1) := $(patsubst $(SRC_$(1)_DIR)/%.cpp, $(OBJ_$(1)_DIR)/%.cpp.o, $(SRC_$(1))))
+# Compilation rule
+$(OBJ_$(1)_DIR)/%.cpp.o: $(SRC_$(1)_DIR)/%.cpp | prebuild
+	mkdir -p $$(dir $$@)
 	$(CXX) $(3) $(CPP_FLAGS) $(OPTIMIZATION_FLAGS) $(ARCH_FLAGS) $(DEFINE_FLAGS) $(INCLUDE_DIRS) -MMD -MF $$@.d -c $$< -o $$@
 # Dependency files
 -include $(OBJ_$(1):.o=.o.d)
@@ -596,6 +642,35 @@ define CHECK_COMPILER_VERSION
 	)
 endef
 
+# Link-time optimization (called by SET_FLAGS): make LTO=true ... compiles and links with -flto
+# (-flto=auto for GCC: parallel LTRANS jobs). The optimization flags are also passed to the linker, because
+# with LTO the code is optimized again at link time. Libraries built by cmake (zlib-ng, libdeflate, hwloc, ...)
+# are linked as before (without LTO). After switching LTO on/off run make clean.
+define SET_LTO
+	$(if $(filter true,$(LTO)), \
+		$(eval LTO_FLAGS:=$(if $(filter wasm32,$(ARCH_TYPE)),-flto,-flto=auto)) \
+		$(eval C_FLAGS+=$(LTO_FLAGS)) \
+		$(eval CPP_FLAGS+=$(LTO_FLAGS)) \
+		$(eval LINKER_FLAGS+=$(LTO_FLAGS) $(if $(filter wasm32,$(ARCH_TYPE)),,$(OPTIMIZATION_FLAGS))) \
+		$(info *** Link-time optimization: $(LTO_FLAGS) ***) \
+	)
+endef
+
+# Linker (called by SET_FLAGS): make LD=<linker> ... links with -fuse-ld=<linker>, e.g. LD=mold (fast, multithreaded),
+# LD=lld, LD=gold, LD=bfd; LD=ld or no LD: the default linker of the compiler (GNU ld on Linux).
+# Only LD given on the make command line is used: make itself defines LD=ld, and LD in the environment is often
+# the full path of a toolchain's ld (e.g. conda), not a name for -fuse-ld.
+define SET_LINKER
+	$(if $(findstring command line,$(origin LD)), \
+		$(if $(filter-out ld,$(LD)), \
+			$(if $(shell (command -v ld.$(LD) || command -v $(LD)) >/dev/null 2>&1 && echo found),, \
+				$(error Linker '$(LD)' (neither ld.$(LD) nor $(LD)) is not installed or not in PATH)) \
+			$(eval LINKER_FLAGS+=-fuse-ld=$(LD)) \
+			$(info *** Linking with $(LD) ***) \
+		) \
+	)
+endef
+
 # Add type-specifix flags
 define SET_FLAGS
 	$(if $(filter Linux_x86_64,$(OS_ARCH_TYPE)), \
@@ -627,6 +702,7 @@ define SET_FLAGS
 		$(eval CPP_FLAGS+=-std=$(CPP_STD) -Wall -fPIC -pthread -fpermissive $(PLATFORM_SPECIFIC_CPP_FLAGS)) \
 		$(eval LINKER_FLAGS+=-lm -lpthread $(PLATFORM_SPECIFIC_LINKER_FLAGS) $(STATIC_LFLAGS)) \
 	)
+	$(call SET_LINKER)
 	$(eval PY_FLAGS:=-Wl,-undefined,dynamic_lookup -shared)
 
 
@@ -673,6 +749,10 @@ define SET_FLAGS
 			) \
 		) \
 	)
+
+	# em++ optimizes the final .wasm (binaryen/wasm-opt) and the JS glue only with -O at link time
+	$(if $(filter wasm32,$(ARCH_TYPE)),$(eval LINKER_FLAGS+=$(OPTIMIZATION_FLAGS)))
+	$(call SET_LTO)
 
 	$(eval CPP_FLAGS_SSE2:=$(CPP_FLAGS) -msse2)
 	$(eval CPP_FLAGS_SSE4:=$(CPP_FLAGS) -msse4)
@@ -757,7 +837,7 @@ define CHECK_OS_ARCH
 		$(if $(shell grep -q 'neon' /proc/cpuinfo && echo yes),  $(eval CPU_EXTENSIONS_DEFS+=-DSIMD_NEON),) \
 	)
 
-	$(if $(filter wasm,$(1)), \
+	$(if $(filter wasm wasm_node,$(1)), \
 		$(eval ARCH_FLAGS:=-DARCH_WASM) \
 		$(eval ARCH_TYPE:=wasm32) \
 		$(eval OS_ARCH_TYPE:=wasm32) \
@@ -765,9 +845,15 @@ define CHECK_OS_ARCH
 		$(eval CC:=emcc) \
 		$(eval AR:=emar) \
 		$(eval CMAKE_CMD:=emcmake cmake) \
-		$(eval WASM_LINK_FLAGS:=-s WASM=1 -s INITIAL_MEMORY=512MB -s MAXIMUM_MEMORY=4GB -s ALLOW_MEMORY_GROWTH=1 -s EXPORTED_RUNTIME_METHODS=callMain$(COMMA)FS -s INVOKE_RUN=0 -s NO_EXIT_RUNTIME=1 -s FORCE_FILESYSTEM=1 -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=2*navigator.hardwareConcurrency+1 -s PROXY_TO_PTHREAD=1 -s MODULARIZE=1 -s EXPORT_NAME=createFAMSA -s TOTAL_STACK=8MB -s DEFAULT_PTHREAD_STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0) \
 		$(eval ARCH_FLAGS+=-DSIMD_WASM -msimd128) \
-		$(info *** WebAssembly - scalar build ***), \
+		$(if $(filter wasm_node,$(1)), \
+			$(eval WASM_TARGET:=node) \
+			$(eval WASM_LINK_FLAGS:=-s WASM=1 -s ENVIRONMENT=node -s NODERAWFS=1 -s INITIAL_MEMORY=512MB -s MAXIMUM_MEMORY=4GB -s ALLOW_MEMORY_GROWTH=1 -s EXIT_RUNTIME=1 -pthread -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=2*navigator.hardwareConcurrency+1 -s PROXY_TO_PTHREAD=1 -s TOTAL_STACK=8MB -s DEFAULT_PTHREAD_STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0) \
+			$(info *** WebAssembly (Node.js) - scalar build ***), \
+			$(eval WASM_TARGET:=browser) \
+			$(eval WASM_LINK_FLAGS:=-s WASM=1 -s INITIAL_MEMORY=512MB -s MAXIMUM_MEMORY=4GB -s ALLOW_MEMORY_GROWTH=1 -s EXPORTED_RUNTIME_METHODS=callMain$(COMMA)FS -s INVOKE_RUN=0 -s NO_EXIT_RUNTIME=1 -s FORCE_FILESYSTEM=1 -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=2*navigator.hardwareConcurrency+1 -s PROXY_TO_PTHREAD=1 -s MODULARIZE=1 -s EXPORT_NAME=createFAMSA -s TOTAL_STACK=8MB -s DEFAULT_PTHREAD_STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0) \
+			$(info *** WebAssembly - scalar build ***) \
+		), \
 		$(if $(filter arm8,$(1)), \
 			$(eval ARCH_FLAGS:=-march=armv8-a -DARCH_ARM) \
 			$(info *** ARMv8 with NEON extensions ***), \
@@ -828,18 +914,41 @@ endef
 # Load submodules if necessary
 #	$(eval dummy:=$(shell git submodule update --init --recursive))
 
+# INIT_SUBMODULES_FAST updates the submodules if some are not initialized (also nested ones, e.g. the Highway submodule of
+# RADULS after a non-recursive "git submodule update") or were cloned but never checked out: an interrupted
+# "git submodule update" (e.g. a private repository that could not be cloned) leaves the submodules cloned before with an
+# empty working tree, and a later update sees the right commit and does nothing. Those have no tracked files, so checking
+# them out cannot lose any work.
 define INIT_SUBMODULES_FAST
 	$(info *** Initialization of submodules (fast) ***)
-	$(if $(shell git submodule status | grep '^-'), \
-		$(info Initializing and updating submodules...) \
-		$(eval dummy:=$(shell git submodule update --init --recursive --jobs=8)), \
-		$(info Submodules are already up-to-date or none exist.)
+	$(if $(and $(if $(filter true,$(CHECK_SUBMODULES)),,yes),$(shell test -f $(SUBMODULES_STAMP) && ! test .gitmodules -nt $(SUBMODULES_STAMP) && echo yes)), \
+		$(info Submodules checked earlier ($(SUBMODULES_STAMP) is newer than .gitmodules), skipping; make CHECK_SUBMODULES=true checks them again), \
+		$(call INIT_SUBMODULES_FAST_CHECK) \
 	)
+endef
+
+# The check itself (see INIT_SUBMODULES_FAST); SUBMODULES_STAMP is created when all submodules are initialized
+define INIT_SUBMODULES_FAST_CHECK
+	$(eval NOT_CHECKED_OUT_SUBMODULES:=$(shell $(GIT) submodule foreach --quiet --recursive 'test -n "$$(git ls-files | head -n 1)" || echo $$displaypath' | tr -d '\r'))
+	$(if $(NOT_CHECKED_OUT_SUBMODULES), \
+		$(info Checking out submodules that were cloned but not checked out: $(NOT_CHECKED_OUT_SUBMODULES)) \
+		$(eval dummy:=$(shell $(GIT) submodule foreach --quiet --recursive 'test -n "$$(git ls-files | head -n 1)" || git checkout -q -f HEAD')))
+	$(if $(or $(NOT_CHECKED_OUT_SUBMODULES),$(shell $(GIT) submodule status --recursive | grep '^-')), \
+		$(info Initializing and updating submodules...) \
+		$(eval dummy:=$(shell $(GIT) submodule update --init --recursive --jobs=8)) \
+		$(if $(shell $(GIT) submodule status --recursive | grep '^-'),,$(call TOUCH_SUBMODULES_STAMP)), \
+		$(info Submodules are already up-to-date or none exist.) \
+		$(call TOUCH_SUBMODULES_STAMP) \
+	)
+endef
+
+define TOUCH_SUBMODULES_STAMP
+	$(eval dummy:=$(shell mkdir -p $(dir $(SUBMODULES_STAMP)) && touch $(SUBMODULES_STAMP)))
 endef
 
 define INIT_SUBMODULES
 	$(info *** Initialization of submodules ***)
-	$(eval dummy:=$(shell git submodule update --init --recursive --jobs=8))
+	$(eval dummy:=$(shell $(GIT) submodule update --init --recursive --jobs=8))
 endef
 
 ### Clean library targets
@@ -850,7 +959,7 @@ clean-isa-l:
 	-cd $(ISAL_DIR) && $(MAKE) -f Makefile.unx clean
 
 clean-libdeflate:
-	-cd $(LIBDEFLATE_DIR) && rm -r $(LIBDEFLATE_BUILD_DIR)
+	-cd $(LIBDEFLATE_DIR) && rm -rf $(LIBDEFLATE_BUILD_DIR)
 
 clean-libzstd:
 	-cd $(LIBZSTD_DIR) && $(MAKE) clean

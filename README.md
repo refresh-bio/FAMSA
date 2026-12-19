@@ -76,7 +76,7 @@ Finally, FAMSA can be built from the sources distributed as:
 * Visual Studio 2022 solution for Windows,
 * GNU Make project for Linux and macOS (gmake 4.3 and gcc/g++ 11 or newer required).
 
-FAMSA can be built for x86-64 and ARM64 8 architectures (including Apple M1 based on ARM64 8.4 core) and takes advantage of AVX (x86-64) and NEON (ARM) CPU extensions . The target platform is automatically determined during `gmake`. AVX extensions are required for running FAMSA at x86-64 systems (AVX2 and AVX-512 are optional and dipatched at runtime). 
+FAMSA can be built for x86-64 and ARM64 8 architectures (including Apple M1 based on ARM64 8.4 core) and takes advantage of AVX (x86-64) and NEON (ARM) CPU extensions. The target platform is automatically determined during `gmake`. AVX extensions are required for running FAMSA at x86-64 systems (AVX2 and AVX-512 are optional and dipatched at runtime). 
 
 An additional `gmake` option can be used to force static linking (may be helpful when binary portability is desired): `gmake STATIC_LINK=true`
 
@@ -105,16 +105,16 @@ Options:
 * `-help` - show advanced options
 * `-t <value>` - no. of threads, NOTE: exceeding number of physical (not logical) cores decreases performance, 0 indicates half of all the logical cores (default: 0)
 * `-v` - verbose mode, show timing information (default: disabled)
-
 * `-gt <sl | upgma | nj | import <file>>` - the guide tree method (default: `sl`):
     * `sl` - single linkage,
     * `upgma` - UPGMA,
     * `nj` - neighbour joining,
     * `import <file>` - import from a Newick file.
+* `-sm <MIQS | PFASUM31 | PFASUM43 | PFASUM60 | PFASUM31X | PFASUM43X | PFASUM60X>` - scoring matrix (default: `PFASUM43`)
+    * X-variants use reduced penalty for X symbols (the average of other matrix entries)
 * `-medoidtree` - use medoid tree for fast approximated guide trees (default: disabled)
 * `-medoid_seeds <value>` - number of seeds *k* in medoid trees (default: 100)
 * `-medoid_threshold <value>` - minimum subset size *M* to apply medoid tree heuristic (default: 2000)
-
 * `-gt_export` - export a guide tree to output file in the Newick format
 * `-dist_export` - export a distance matrix to output file in CSV format
 * `-square_matrix` - generate a square distance matrix instead of a default triangle
@@ -185,6 +185,9 @@ Datasets developed and used in the FAMSA2 study:
 Older datasets:
 * extHomFam 2: [https://zenodo.org/record/6524237](https://zenodo.org/record/6524237)
 * extHomFam: [https://doi.org/10.7910/DVN/BO2SVW](https://doi.org/10.7910/DVN/BO2SVW)
+
+## FAMSA Development Team
+[Sebastian Deorowicz](https://github.com/sebastiandeorowicz), [Adam Gudyś](https://github.com/agudys), Agnieszka Debudaj-Grabysz
 
 ## Citing
 

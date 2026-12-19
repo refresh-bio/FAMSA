@@ -3,7 +3,7 @@ all: famsa
 # *** REFRESH makefile utils
 include refresh.mk
 
-$(call INIT_SUBMODULES)
+$(call INIT_SUBMODULES_FAST)
 $(call INIT_GLOBALS)
 $(call CHECK_OS_ARCH, $(PLATFORM))
 
@@ -46,6 +46,16 @@ $(eval $(call PREPARE_DEFAULT_COMPILE_RULE,UTILS,utils))
 
 # *** Targets
 ifeq ($(ARCH_TYPE),wasm32)
+ifeq ($(WASM_TARGET),node)
+# Node.js CLI build: run as `node bin/famsa_node.js [options] input output`
+famsa: $(OUT_BIN_DIR)/famsa_node.js
+$(OUT_BIN_DIR)/famsa_node.js: \
+	$(OBJ_MAIN) $(OBJ_CORE) $(OBJ_LCS) $(OBJ_TREE) $(OBJ_UTILS)
+	-mkdir -p $(OUT_BIN_DIR)
+	$(CXX) -o $@ \
+	$(OBJ_MAIN) $(OBJ_CORE) $(OBJ_LCS) $(OBJ_TREE) $(OBJ_UTILS) \
+	$(LIBRARY_FILES) $(LINKER_FLAGS) $(LINKER_DIRS) $(WASM_LINK_FLAGS)
+else
 famsa: $(OUT_BIN_DIR)/famsa.js web/version.json
 $(OUT_BIN_DIR)/famsa.js: \
 	$(OBJ_MAIN) $(OBJ_CORE) $(OBJ_LCS) $(OBJ_TREE) $(OBJ_UTILS)
@@ -60,6 +70,7 @@ web/version.json: src/version.h
 	 if [ -n "$$GIT" ]; then FULL="$$VER-$$GIT ($$DATE)"; else FULL="$$VER ($$DATE)"; fi; \
 	 echo "{\"version\":\"$$FULL\"}" > web/version.json; \
 	 echo "Generated web/version.json: $$FULL"
+endif
 else
 famsa: $(OUT_BIN_DIR)/famsa
 $(OUT_BIN_DIR)/famsa: mimalloc_obj \

@@ -62,6 +62,9 @@ void CParams::show_usage(bool expert)
 		<< "      * nj - neighbour joining\n"
 		<< "      * import <file> - imported from a Newick file\n"
 
+		<< "  -sm <MIQS | PFASUM31 | PFASUM43 | PFASUM60 | PFASUM31X | PFASUM43X | PFASUM60X> - scoring matrix (default: " << ScoringMatrices::toString(matrix_type) << ")\n"
+		<< "     X-variants use reduced penalty for X symbols (average of other matrix entries)\n"
+
 		<< "  -medoidtree - use medoid tree heuristic for speeding up tree construction (default: disabled)\n"
 		<< "  " << OPTION_MEDOID_SEEDS << " <value> - number of seeds k in medoid trees (default: " << medoid.num_seeds << ")\n"
 		<< "  " << OPTION_MEDOID_THRESHOLD << " <value> - minimum subset size M to apply medoid tree heuristic (default: " << medoid.threshold << ", " << OPTION_MEDOID_THRESHOLD << " >= " << OPTION_MEDOID_SEEDS << ")\n"
@@ -83,7 +86,6 @@ void CParams::show_usage(bool expert)
 	if (expert) {
 		LOG_NORMAL << "Advanced options:\n"
 			<< "  -r <value> - no. of refinement iterations (default: " << n_refinements << ")\n"
-			<< "  -sm <MIQS | PFASUM31 | PFASUM43 | PFASUM60 | PFASUM31X | PFASUM43X | PFASUM60X> - scoring matrix (default: " << ScoringMatrices::toString(matrix_type) << ")\n"
 			<< "  -go <value> - gap open cost (default: " << gap_open << ")\n"
 			<< "  -ge <value> - gap extension cost (default: " << gap_ext << ")\n"
 			<< "  -tgo <value> - terminal gap open cost (default: " << gap_term_open << ")\n"

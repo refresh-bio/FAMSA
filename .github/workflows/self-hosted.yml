@@ -7,6 +7,9 @@ on:
       - '**.md'
   workflow_dispatch:
 
+env:
+  NATIVE_DIR: native
+  WASM_DIR: wasm
 
 jobs:
 
@@ -20,13 +23,15 @@ jobs:
     
     steps:
     - name: clean
-      run: rm -rf ${{ github.workspace }}/*
+      run: rm -rf ${{ github.workspace }}/${{env.NATIVE_DIR}}
 
     - uses: actions/checkout@v4
       with:
         submodules: recursive
+        path: ${{env.NATIVE_DIR}}
     
     - name: copy sl->slink references
+      working-directory: ${{env.NATIVE_DIR}}
       run: |
         cp ./test/adeno_fiber/sl.fasta ./test/adeno_fiber/slink.fasta
         cp ./test/hemopexin/medoid-sl.fasta ./test/hemopexin/medoid-slink.fasta
@@ -41,22 +46,51 @@ jobs:
     
     steps:
     - name: clean
-      run: Remove-Item -Path "${{ github.workspace }}/*" -Recurse -Force 
+      run: | 
+        if (Test-Path -LiteralPath "${{ github.workspace }}/${{env.NATIVE_DIR}}") {
+          Remove-Item -Path "${{ github.workspace }}/${{env.NATIVE_DIR}}" -Recurse -Force 
+        }
 
     - uses: actions/checkout@v4
       with:
         submodules: recursive
+        path: ${{env.NATIVE_DIR}}
     
     - name: copy sl->slink references
+      working-directory: ${{env.NATIVE_DIR}}
       run: |
         cp ./test/adeno_fiber/sl.fasta ./test/adeno_fiber/slink.fasta
         cp ./test/hemopexin/medoid-sl.fasta ./test/hemopexin/medoid-slink.fasta      
-      
+
+  ########################################################################################
+  checkout-wasm:
+    name: checkout (WASM)
+    strategy:
+      matrix:
+        machine: [x64_linux]
+    runs-on: [self-hosted, famsa, '${{ matrix.machine }}']
+    
+    steps:
+    - name: clean
+      run: rm -rf ${{ github.workspace }}/${{env.WASM_DIR}}
+
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+        path: ${{env.WASM_DIR}}
+    
+    - name: copy sl->slink references
+      working-directory: ${{env.NATIVE_DIR}}
+      run: |
+        cp ./test/adeno_fiber/sl.fasta ./test/adeno_fiber/slink.fasta
+        cp ./test/hemopexin/medoid-sl.fasta ./test/hemopexin/medoid-slink.fasta
           
   ########################################################################################
   make:
     name: make
-   
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     needs: checkout
     strategy:
       fail-fast: false
@@ -76,9 +110,36 @@ jobs:
         cp ./bin/famsa ./famsa.${{matrix.compiler}}
         gmake clean
 
+  ########################################################################################
+  make-wasm:
+    name: make (WASM) 
+    defaults:
+      run:
+        working-directory: ${{env.WASM_DIR}}
+    needs: checkout-wasm
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [x64_linux]
+  
+    runs-on: [self-hosted, famsa, '${{ matrix.machine }}']
+
+    steps:
+    - name: make
+      run: |
+        python --version
+        source /opt/emsdk/emsdk_env.sh
+        export EM_CACHE="$HOME/.cache/emscripten"
+        mkdir -p "$EM_CACHE"
+        emcc --version
+        gmake -j32 PLATFORM=wasm
+
 ########################################################################################
   make-windows:
-    name: Make (Windows)
+    name: make (Windows)
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     needs: checkout-windows
     strategy:
       fail-fast: false
@@ -101,6 +162,9 @@ jobs:
          
   small-tests:
     name: small tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     needs: 
     - make
     - make-windows
@@ -148,6 +212,9 @@ jobs:
   full-tree:
     name: full tree (adeno-fiber)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -193,6 +260,9 @@ jobs:
   full-tree-duplicates:
     name: full tree + duplicates (adeno-fiber)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -231,6 +301,9 @@ jobs:
   medoid-tree:
     name: medoid tree (hemopexin)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -270,6 +343,9 @@ jobs:
   medoid-tree-params:
     name: medoid tree params (hemopexin)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -310,6 +386,9 @@ jobs:
   medoid-tree-duplicates:
     name: medoid tree + duplicates (hemopexin)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -364,6 +443,9 @@ jobs:
   other-tests:
     name: other tests (adeno-fiber)
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -432,6 +514,9 @@ jobs:
     name: distances only - different TRipper SIMD extensions 
     runs-on: [self-hosted, famsa, x64_linux]
     needs: small-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:
@@ -455,6 +540,9 @@ jobs:
     - medoid-tree
     - medoid-tree-duplicates
     - other-tests
+    defaults:
+      run:
+        working-directory: ${{env.NATIVE_DIR}}
     strategy:
       fail-fast: false
       matrix:

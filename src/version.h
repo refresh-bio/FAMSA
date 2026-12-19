@@ -8,16 +8,20 @@ Authors: Sebastian Deorowicz, Agnieszka Debudaj-Grabysz, Adam Gudys
 #ifndef _VERSION_H
 #define _VERSION_H
 
-#define FAMSA_VER		"2.8.21"
-#define FAMSA_DATE		"2026-11-19"
-#define FAMSA_AUTHORS	"S. Deorowicz, A. Debudaj-Grabysz, A. Gudys"
+#define FAMSA_VER		"2.8.22"
+#define FAMSA_DATE		"2026-12-18"
+#define FAMSA_AUTHORS	"FAMSA Development Team"
+#define FAMSA_CITATION	"Gudys, A., Zielezinski, A., Notredame, C., Deorowicz, S.\nFast and accurate multiple-protein-sequence alignment at scale with FAMSA2. Nat Biotechnol 2026"
 
 #endif
 
 /*
 Version history:
 
-2.8.21 (2026-10-07)
+2.8.22 (2026-12-18)
+- Makefile improvements and tests refactorization.
+
+2.8.21 (2026-11-19)
 - Fix uninitialised read in CProfile::CalculateTotalScore. 
 
 2.8.20 (2026-10-07)
@@ -43,7 +47,7 @@ Version history:
 - Small fixes in the implementation of assignment of threads to cores (thread affinity).
 
 2.8.0 (2026-09-01)
-- New scheme of parallel computing alignment
+- New scheme of parallel alignment computation
 - Use of hwloc for binding threads to cores
 - Improved scheme of synchronization in computing guide tree
 - Use of ATP in many places instead of std::thread
