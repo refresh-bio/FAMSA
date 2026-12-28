@@ -50,6 +50,10 @@ size_t IOService::loadFasta(
 		if (s.empty())
 			continue;
 
+		// skip comment lines before the first sequence
+		if (s[0] == ';' && id.empty())
+			continue;
+
 		if (s[0] == '>')
 		{
 			if (!id.empty() && !seq.empty())

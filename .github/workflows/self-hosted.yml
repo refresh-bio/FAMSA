@@ -206,6 +206,11 @@ jobs:
       run: |
         ${{matrix.wsl}} ./famsa.${{matrix.compiler}} -keep-duplicates ./test/dummy/many-seq out.fasta
         ${{matrix.wsl}} diff --strip-trailing-cr out.fasta ./test/dummy/many-seq.aln    
+        
+    - name: leading comment lines
+      run: |
+        ${{matrix.wsl}} ./famsa.${{matrix.compiler}} ./test/dummy/two-seq-comments out.fasta
+        ${{matrix.wsl}} diff --strip-trailing-cr out.fasta ./test/dummy/two-seq.aln
   
   ########################################################################################    
     
